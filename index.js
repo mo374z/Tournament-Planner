@@ -28,7 +28,7 @@ const CashierController = require("./src/controllers/CashierController").router;
 const socketConfig = updateSocketConfig(process.argv.slice(2));
 
 const port = socketConfig.port;
-const useHttps = socketConfig.protocol === 'https';
+const useHttps = socketConfig.useHttps;
 
 console.log('Starting server with the following configuration:', socketConfig);
 

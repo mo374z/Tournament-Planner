@@ -138,7 +138,7 @@ router.get('/backupDB', async (req, res) => {
 
 router.post('/restoreDB', async (req, res) => {
     const dbName = req.body.dbRestoreName; // Name der Backup-Datei
-    const backupFile = path.join(backupPathArchive, `${dbName}`); // Hier wird der Name der Backup-Datei gesetzt
+    const backupFile = path.join(backupPathArchive, path.basename(`${dbName}`)); // Hier wird der Name der Backup-Datei gesetzt
     
     try {
         await restoreDb(backupFile); // Wiederherstellen der DB mit dem ursprünglichen Namen

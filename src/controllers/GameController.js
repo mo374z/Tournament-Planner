@@ -17,8 +17,8 @@ const { updateFinalRanks } = require("../models/Team");
 
 const socketConfig = updateSocketConfig(process.argv.slice(2));
 
-const socketPort = socketConfig.socketPort;
-const useHttps = socketConfig.protocol === "https";
+const socketPort = socketConfig.listenSocketPort;
+const useHttps = socketConfig.useHttps;
 
 let server;
 if (useHttps) {
@@ -39,9 +39,11 @@ if (useHttps) {
 const cors = require("cors");
 
 //Code part to enable the authentication for all the following routes
+const jwt = require("jsonwebtoken");
 const {
   verifyToken,
   authorizeRoles,
+  jwtSecretkey,
 } = require("../middleware/auth");
 const cookieParser = require("cookie-parser");
 router.use(cookieParser());
@@ -96,7 +98,15 @@ let infoBannerMessage = ""; // Variable to store the info banner message
 // WebSocket logic
 io.on('connection', (socket) => {
 
-    socket.on('playPauseGame', () => {
+    // Zuschauer dürfen nur zuhören. Timer und Banner steuert nur, wer das Token
+    // aus der Admin-Seite "playGame" mitbringt.
+    let mayControl = false;
+    try {
+        mayControl = jwt.verify(socket.handshake.auth.token, jwtSecretkey).socketControl === true;
+    } catch (err) { /* kein oder ungültiges Token: nur lesen */ }
+    const control = (event, handler) => socket.on(event, (...args) => { if (mayControl) handler(...args); });
+
+    control('playPauseGame', () => {
         if (isPaused) {
             isPaused = false;
             io.emit('playSound');
@@ -120,12 +130,12 @@ io.on('connection', (socket) => {
         }
 });
 
-  socket.on("resetGame", duration => {
+  control("resetGame", duration => {
     //duration is in seconds
     resetTimer(duration);
   });
 
-  socket.on("addPlaybackTime", minutesToAdd => {
+  control("addPlaybackTime", minutesToAdd => {
     if (timer + minutesToAdd * 60 > 0) {
       timer = timer + minutesToAdd * 60;
       if (!isPaused && timer > 0)
@@ -180,7 +190,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on("updateInfoBanner", message => {
+  control("updateInfoBanner", message => {
     infoBannerMessage = message;
     console.log("Info banner message updated to: ", message);
     io.emit("updateInfoBanner", message);
@@ -226,6 +236,7 @@ router.get("/:id/play", async (req, res) => {
 
     res.render("layouts/playGame", {
       socketConfig: socketConfig,
+      socketToken: jwt.sign({ socketControl: true }, jwtSecretkey, { expiresIn: "15h" }),
       game,
       durationInMillis,
       generalCounters: counters,

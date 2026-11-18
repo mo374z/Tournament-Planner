@@ -1,6 +1,19 @@
 const mongoose = require('mongoose');
 const fs = require('fs');
-const mongoURI = "mongodb://0.0.0.0:27017/TournamentDB";
+const crypto = require('crypto');
+const mongoURI = process.env.MONGODB_URI || "mongodb://0.0.0.0:27017/TournamentDB";
+
+// Gleicher Server wie mongoURI, andere Datenbank
+function uriFor(dbName) {
+  const uri = new URL(mongoURI);
+  uri.pathname = '/' + dbName;
+  return uri.toString();
+}
+
+// Kein festes "admin/admin" mehr: ADMIN_PASSWORD aus der Umgebung, sonst ein zufälliges Passwort
+function initialAdminPassword() {
+  return process.env.ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
+}
 
 
 const connectToMongo = async () => {
@@ -66,7 +79,9 @@ async function createDb(dbName) {   // Create a new database for the tournament
 const bcrypt = require('bcrypt');
 async function insertDefaultUser(db) { // Create a default user for the database
     const collection = db.collection('users');
-    hashedPassword = await bcrypt.hash('admin', 10);
+    const password = initialAdminPassword();
+    const hashedPassword = await bcrypt.hash(password, 10);
+    console.log(`Admin-Benutzer für neue Datenbank angelegt - Username: admin, Passwort: ${process.env.ADMIN_PASSWORD ? '(ADMIN_PASSWORD)' : password}`);
     await collection.insertOne({
         username: 'admin',
         password: hashedPassword,
@@ -112,7 +127,7 @@ async function insertDefaultValues(db) { // Insert default values into the new d
 
 async function switchDb(dbName) {
   await mongoose.disconnect();
-  await mongoose.connect(`mongodb://0.0.0.0:27017/${dbName}`);
+  await mongoose.connect(uriFor(dbName));
   if (mongoose.connection.db.databaseName === dbName) {
     console.log(`Successfully switched to database ${dbName}`);
   } else {
@@ -120,7 +135,7 @@ async function switchDb(dbName) {
   }
 }
 
-const { exec } = require('child_process');
+const { execFile } = require('child_process');
 const path = require('path');
 const backupPathArchive = './backup/archive';
 const backupPathJSON = './backup/JSON';
@@ -150,13 +165,12 @@ function backupDb(dbName, backupPathArchive, backupPathJSON, withJSON = false) {
     .replace(/:/g, "-")      // Doppelpunkte durch Bindestriche ersetzen
     .replace(/__/g, "_");      // Doppelte Unterstriche durch einen ersetzen
   const backupFile = path.join(backupPathArchive, `${dbName}_${timestamp}.gz`);
-  const backupURI = `mongodb://0.0.0.0:27017/${dbName}`;
+  const backupURI = uriFor(dbName);
 
   return new Promise((resolve, reject) => {
       // Archiv-Backup erstellen
-      const commandArchive = `mongodump --uri=${backupURI} --archive="${backupFile}" --gzip`;
-
-      exec(commandArchive, (error, stdout, stderr) => {
+      // execFile mit Argumentliste statt Shell-String: Namen können keine Befehle einschleusen
+      execFile('mongodump', [`--uri=${backupURI}`, `--archive=${backupFile}`, '--gzip'], (error, stdout, stderr) => {
           if (error) {
               return reject(`Fehler beim Erstellen des Backups: ${stderr}`);
           }
@@ -166,9 +180,7 @@ function backupDb(dbName, backupPathArchive, backupPathJSON, withJSON = false) {
               return resolve(backupFile);
           }
           // JSON-Backup erstellen
-          const commandJSON = `mongodump --uri=${backupURI} --out="${backupPathJSON}"`;
-
-          exec(commandJSON, (jsonError, jsonStdout, jsonStderr) => {
+          execFile('mongodump', [`--uri=${backupURI}`, `--out=${backupPathJSON}`], (jsonError, jsonStdout, jsonStderr) => {
               if (jsonError) {
                   return reject(`Fehler beim Erstellen des JSON-Backups: ${jsonStderr}`);
               }
@@ -188,11 +200,11 @@ function restoreDb(backupFile) {
 
   return new Promise((resolve, reject) => {
       // Hier wird der Befehl für den Restore angepasst, sodass alle Sammlungen in der neuen DB landen
-      const command = `mongorestore --archive="${backupFile}" --gzip --nsFrom=".*" --nsTo="${sanitizedDbName}.*" --drop`;
+      const args = [`--uri=${uriFor('')}`, `--archive=${backupFile}`, '--gzip', '--nsFrom=.*', `--nsTo=${sanitizedDbName}.*`, '--drop'];
 
-      console.log(`Restore-Befehl: ${command}`);
+      console.log(`Restore-Befehl: mongorestore ${args.join(' ')}`);
 
-      exec(command, (error, stdout, stderr) => {
+      execFile('mongorestore', args, (error, stdout, stderr) => {
           if (error) {
               return reject(`Fehler beim Wiederherstellen des Backups: ${stderr}`);
           }
@@ -231,6 +243,7 @@ module.exports = {
   listBackups,
   backupPathArchive,
   backupPathJSON,
+  initialAdminPassword,
 };
 
 

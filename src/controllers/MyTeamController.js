@@ -6,7 +6,7 @@ const Team = mongoose.model('Team');
 const Player = mongoose.model('Player');
 const MainSettings = mongoose.model('MainSettings');
 const cookieParser = require('cookie-parser');
-const { checkLoginStatus } = require('../middleware/auth');
+const { checkLoginStatus, jwtSecretkey } = require('../middleware/auth');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -20,7 +20,7 @@ const storage = multer.diskStorage({
     cb(null, "public/teampictures/");
   },
   filename: function(req, file, cb) {
-    cb(null, req.body.teamId + path.extname(file.originalname));
+    cb(null, req.cookies.myTeamId + path.extname(file.originalname));
   },
 });
 
@@ -30,14 +30,26 @@ const logoStorage = multer.diskStorage({
     cb(null, "public/teamlogos/");
   },
   filename: function(req, file, cb) {
-    cb(null, req.body.teamId + "_logo" + path.extname(file.originalname));
+    cb(null, req.cookies.myTeamId + "_logo" + path.extname(file.originalname));
   },
 });
 
-const upload = multer({ storage: storage });
-const uploadLogo = multer({ storage: logoStorage });
+// Nur angemeldete Teams dürfen Dateien ablegen, und nur Bilder (siehe TeamController)
+const uploadOptions = {
+  ...TeamController.imageUploadOptions,
+  fileFilter: (req, file, cb) =>
+    req.cookies.myTeamId ? TeamController.imageUploadOptions.fileFilter(req, file, cb) : cb(null, false),
+};
+const upload = multer({ storage: storage, ...uploadOptions });
+const uploadLogo = multer({ storage: logoStorage, ...uploadOptions });
 
-router.use(cookieParser());
+// Das Team-Cookie ist signiert: Wer nur die (öffentlich sichtbare) Team-ID kennt, kann es nicht fälschen.
+// Ungültige Signaturen werden wie "nicht angemeldet" behandelt.
+router.use(cookieParser(jwtSecretkey));
+router.use((req, res, next) => {
+  req.cookies.myTeamId = req.signedCookies.myTeamId || undefined;
+  next();
+});
 
 // MyTeam Login Page
 router.get("/login", checkLoginStatus, async (req, res) => {
@@ -98,6 +110,8 @@ router.post("/login", checkLoginStatus, async (req, res) => {
         // Set team session cookie using found team
         res.cookie('myTeamId', matchingTeam._id.toString(), {
           httpOnly: true,
+        signed: true,
+        sameSite: 'lax',
           maxAge: 60 * 60 * 1000 // 60 minutes
         });
 
@@ -116,6 +130,8 @@ router.post("/login", checkLoginStatus, async (req, res) => {
         // Set team session cookie for admin
         res.cookie('myTeamId', teamId, {
           httpOnly: true,
+        signed: true,
+        sameSite: 'lax',
           maxAge: 30 * 60 * 1000 // 30 minutes
         });
 
@@ -162,6 +178,8 @@ router.post("/login", checkLoginStatus, async (req, res) => {
       // Set team session cookie
       res.cookie('myTeamId', matchingTeam._id.toString(), {
         httpOnly: true,
+        signed: true,
+        sameSite: 'lax',
         maxAge: 30 * 60 * 1000 // 30 minutes
       });
 
@@ -280,6 +298,10 @@ router.post("/uploadImage", upload.single("teamImage"), async (req, res) => {
       });
     }
 
+    if (!req.file) {
+      return res.status(400).send("Bitte eine Bilddatei (PNG, JPG, GIF, WebP) bis 10 MB hochladen.");
+    }
+
     const team = await Team.findById(teamId).exec();
     if (team) {
       team.imagePath = "/teampictures/" + req.file.filename;
@@ -317,6 +339,10 @@ router.post("/uploadLogo", uploadLogo.single("teamLogo"), async (req, res) => {
       return res.status(403).render("layouts/error", {
         message: "Keine Berechtigung für dieses Team."
       });
+    }
+
+    if (!req.file) {
+      return res.status(400).send("Bitte eine Bilddatei (PNG, JPG, GIF, WebP) bis 10 MB hochladen.");
     }
 
     const team = await Team.findById(teamId).exec();

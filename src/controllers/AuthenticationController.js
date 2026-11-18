@@ -7,7 +7,8 @@ const fs = require('fs');
 
 const User = mongoose.model('User');
 
-const { verifyToken, isAdmin } = require('../middleware/auth');
+const { verifyToken, isAdmin, jwtSecretkey } = require('../middleware/auth');
+const { initialAdminPassword } = require('../models/db');
 
 var router = express.Router();
 
@@ -19,8 +20,6 @@ router.use((req, res, next) => {
     next();
 });
 
-const keytokens = yaml.load(fs.readFileSync(__dirname + '/../../keytokens.yaml', 'utf8'));
-const jwtSecretkey = keytokens.jwtSecretkey;
 
 router.get('/register',verifyToken, isAdmin,  (req, res) => {
     const username = req.username;
@@ -66,7 +65,8 @@ async function checkForUsers() {
 //function to create a the dev user
 async function createDevUser() {
     try {
-            let password = "admin";
+            let password = initialAdminPassword();
+            const plainPassword = password;
             const username = "admin";
             const role = "admin";
 
@@ -84,7 +84,7 @@ async function createDevUser() {
             const newUser = new User({ username, password, role });
             await newUser.save();
 
-            console.log('\x1b[31m%s\x1b[0m', 'Dev User Created - Username: admin, Password: admin - Delete this user after testing');
+            console.log('\x1b[31m%s\x1b[0m', `Admin-Benutzer angelegt - Username: admin, Passwort: ${process.env.ADMIN_PASSWORD ? '(ADMIN_PASSWORD)' : plainPassword}`);
 
             //res.redirect('/user/login');
         } catch (error) {
@@ -95,7 +95,7 @@ async function createDevUser() {
 
 
 // User registration endpoint
-router.post('/register', async (req, res) => {
+router.post('/register', verifyToken, isAdmin, async (req, res) => {
     let { username, password, role } = req.body;
 
     try {
@@ -162,6 +162,7 @@ router.post('/login', async (req, res) => {
         // Save the token in a cookie
         res.cookie('jwt', token, {
             httpOnly: true,
+            sameSite: 'lax',
             maxAge: 54000000, // 15 hours in milliseconds
         });
 

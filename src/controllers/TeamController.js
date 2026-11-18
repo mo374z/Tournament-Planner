@@ -80,11 +80,17 @@ const logoStorage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage: storage });
-const uploadLogo = multer({ storage: logoStorage });
+// Nur Bilddateien, max. 10 MB. Kein SVG/HTML: die Dateien werden direkt aus /public ausgeliefert.
+const imageUploadOptions = {
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => cb(null, /\.(png|jpe?g|gif|webp)$/i.test(file.originalname)),
+};
+const upload = multer({ storage: storage, ...imageUploadOptions });
+const uploadLogo = multer({ storage: logoStorage, ...imageUploadOptions });
 
 router.post("/uploadImage", upload.single("teamImage"), async (req, res) => {
   try {
+    if (!req.file) return res.status(400).send("Bitte eine Bilddatei (PNG, JPG, GIF, WebP) bis 10 MB hochladen.");
     const team = await Team.findById(req.body._id).exec();
     if (team) {
       team.imagePath = "/teampictures/" + req.file.filename;
@@ -103,6 +109,7 @@ router.post("/uploadImage", upload.single("teamImage"), async (req, res) => {
 
 router.post("/uploadLogo", uploadLogo.single("teamLogo"), async (req, res) => {
   try {
+    if (!req.file) return res.status(400).send("Bitte eine Bilddatei (PNG, JPG, GIF, WebP) bis 10 MB hochladen.");
     const team = await Team.findById(req.body._id).exec();
     if (team) {
       if (!team.logo) {
@@ -802,6 +809,7 @@ async function getGoalsForTeam(teamId) {
 
 module.exports = {
   TeamController: router,
+  imageUploadOptions,
   getTeamsByGroup,
   getUpcomingGamesForTeam,
   getPastGamesForTeam,

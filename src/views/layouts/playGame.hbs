@@ -230,7 +230,7 @@
     }
     disableActiveGameButton('{{ game.status }}');
 
-    const socket = io('{{socketConfig.protocol}}://{{socketConfig.host}}:{{socketConfig.socketPort}}');
+    const socket = io('{{socketConfig.protocol}}://{{socketConfig.host}}:{{socketConfig.socketPort}}', { auth: { token: '{{socketToken}}' } });
 
     socket.on('connect', () => {
         console.log('Socket connected');
