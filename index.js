@@ -182,6 +182,8 @@ app.set('view engine', 'hbs');
 app.use(express.static(__dirname + '/public'))
 app.use(express.static(path.join(__dirname, 'src/public')));
 
+app.use(require('./src/middleware/sameOrigin').sameOrigin);
+
 app.use((req, res, next) => {
   res.locals.path = req.path;
   next();

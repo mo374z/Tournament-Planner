@@ -196,7 +196,7 @@ router.get('/logout', (req, res) => {
 
 
 // POST route to delete admin user /mainSettings/deleteAdmin
-router.get('/deleteAdmin', verifyToken, isAdmin, async (req, res) => {
+router.post('/deleteAdmin', verifyToken, isAdmin, async (req, res) => {
     try {
         // Find and delete the admin user
         await User.deleteOne({ username: 'admin' });

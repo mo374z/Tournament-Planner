@@ -52,15 +52,15 @@
                                 {{/streq}}
                             {{/if}}
                             {{#streq this.status 'active'}}
-                                <a href="/schedule/{{this.id}}/move/up" class="btn btn-info move-btn disabled" style="display: none;">▲</a>
-                                <a href="/schedule/{{this.id}}/move/down" class="btn btn-info move-btn disabled" style="display: none;">▼</a>
+                                <a data-post href="/schedule/{{this.id}}/move/up" class="btn btn-info move-btn disabled" style="display: none;">▲</a>
+                                <a data-post href="/schedule/{{this.id}}/move/down" class="btn btn-info move-btn disabled" style="display: none;">▼</a>
                             {{else}}
                                 {{#streq this.status 'Ended'}}
-                                    <a href="/schedule/{{this.id}}/move/up" class="btn btn-info move-btn disabled" style="display: none;">▲</a>
-                                    <a href="/schedule/{{this.id}}/move/down" class="btn btn-info move-btn disabled" style="display: none;">▼</a>
+                                    <a data-post href="/schedule/{{this.id}}/move/up" class="btn btn-info move-btn disabled" style="display: none;">▲</a>
+                                    <a data-post href="/schedule/{{this.id}}/move/down" class="btn btn-info move-btn disabled" style="display: none;">▼</a>
                                 {{else}}
-                                    <a href="/schedule/{{this.id}}/move/up" class="btn btn-info move-btn" style="display: none;" onclick="return confirm('Bist du sicher, dass du dieses Spiel Nr. {{this.number}}: \n{{this.opponents.[0]}} vs. {{this.opponents.[1]}} - akt. um {{formatTime this.time}} \n nach OBEN verschieben möchtest?');">▲</a>
-                                    <a href="/schedule/{{this.id}}/move/down" class="btn btn-info move-btn" style="display: none;" onclick="return confirm('Bist du sicher, dass du dieses Spiel Nr. {{this.number}}: \n{{this.opponents.[0]}} vs. {{this.opponents.[1]}} - akt. um {{formatTime this.time}} \n nach UNTEN verschieben möchtest?');">▼</a>
+                                    <a data-post href="/schedule/{{this.id}}/move/up" class="btn btn-info move-btn" style="display: none;" onclick="return confirm('Bist du sicher, dass du dieses Spiel Nr. {{this.number}}: \n{{this.opponents.[0]}} vs. {{this.opponents.[1]}} - akt. um {{formatTime this.time}} \n nach OBEN verschieben möchtest?');">▲</a>
+                                    <a data-post href="/schedule/{{this.id}}/move/down" class="btn btn-info move-btn" style="display: none;" onclick="return confirm('Bist du sicher, dass du dieses Spiel Nr. {{this.number}}: \n{{this.opponents.[0]}} vs. {{this.opponents.[1]}} - akt. um {{formatTime this.time}} \n nach UNTEN verschieben möchtest?');">▼</a>
                                 {{/streq}}
                             {{/streq}}
                             

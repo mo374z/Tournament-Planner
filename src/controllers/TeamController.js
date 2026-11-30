@@ -308,7 +308,7 @@ router.post("/add", async (req, res) => {
   }
 });
 
-router.get("/createMultiple", async (req, res) => {
+router.post("/createMultiple", async (req, res) => {
   try {
     const mainSettings = await MainSettings.findOne({});
     const groups = mainSettings ? mainSettings.groups : [];
@@ -491,7 +491,7 @@ function getTeamsByGroup() {
 
 
 
-router.get('/clearTeamCounters', authorizeRoles('admin'), async (req, res) => {   //Clear Team Counters only for Admins
+router.post('/clearTeamCounters', authorizeRoles('admin'), async (req, res) => {   //Clear Team Counters only for Admins
   try {
     const teams = await Team.find({}).exec();
     teams.forEach(async team => {
@@ -516,7 +516,7 @@ router.get('/clearTeamCounters', authorizeRoles('admin'), async (req, res) => { 
 });
 
 
-router.get('/delete/:id', authorizeRoles('admin'), async (req, res) => {   //Delete Team only for Admins
+router.post('/delete/:id', authorizeRoles('admin'), async (req, res) => {   //Delete Team only for Admins
   try {
     const team = await Team.findById(req.params.id).exec();
     if (team) {
@@ -532,7 +532,7 @@ router.get('/delete/:id', authorizeRoles('admin'), async (req, res) => {   //Del
   }
 });
 
-router.get("/deleteAll", authorizeRoles('admin'), async (req, res) => {
+router.post("/deleteAll", authorizeRoles('admin'), async (req, res) => {
   try {
     const teams = await Team.find({});
     for (const team of teams) {

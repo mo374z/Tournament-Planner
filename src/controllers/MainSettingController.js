@@ -122,7 +122,7 @@ router.post('/switchDb', async (req, res) => {
     }
 }); 
 
-router.get('/backupDB', async (req, res) => {
+router.post('/backupDB', async (req, res) => {
     const dbName = mongoose.connection.db.databaseName;
 
     try {
@@ -351,7 +351,7 @@ router.post('/myTeamSettings', async (req, res) => {
     }
 });
 // POST route to reset general counters /mainSettings/resetCounters
-router.get('/resetCounters', async (req, res) => {
+router.post('/resetCounters', async (req, res) => {
     try {
 
         const mainSettings = await MainSettings.findOne({});
@@ -374,7 +374,7 @@ router.get('/resetCounters', async (req, res) => {
 });
 
 // GET route to reset visitor counters /mainSettings/resetVisitorCounters
-router.get('/resetVisitorCounters', async (req, res) => {
+router.post('/resetVisitorCounters', async (req, res) => {
     try {
         let generalCounters = await genCounters.findOne({});
         if (!generalCounters) {
@@ -436,7 +436,7 @@ router.post('/deleteGroup', async (req, res) => {
 
 
 // Route to cleanup unused team files
-router.get('/cleanupTeamFiles', async (req, res) => {
+router.post('/cleanupTeamFiles', async (req, res) => {
     try {
         const Team = mongoose.model('Team');
         const teams = await Team.find({});

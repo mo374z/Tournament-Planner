@@ -90,7 +90,7 @@
 
     <a href="/schedule/list" class="btn btn-secondary me-2 mt-3">Zurück zum Spielplan</a>
 
-    <a href="/game/{{ game._id }}/endGame" id="endGameButton" class="btn btn-danger mt-3" onclick="return confirm('Willst du wirklich das Spiel ({{ game.opponents.[0] }} vs {{ game.opponents.[1] }}) beenden ?');">Spiel beenden</a>
+    <a data-post href="/game/{{ game._id }}/endGame" id="endGameButton" class="btn btn-danger mt-3" onclick="return confirm('Willst du wirklich das Spiel ({{ game.opponents.[0] }} vs {{ game.opponents.[1] }}) beenden ?');">Spiel beenden</a>
     <hr>
     <table class="table">
         <thead>

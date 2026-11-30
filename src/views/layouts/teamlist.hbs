@@ -77,16 +77,16 @@
                 <td>{{#if this.imagePath}}Ja{{else}}Nein{{/if}}</td>
                 <td>
                     <a href="/team/details/{{this.id}}" class="btn btn-primary" role="button">Details</a>
-                    <a href="/team/delete/{{this.id}}" onclick="return confirm('Bist du sicher, dass du das Team ' + '{{this.name}}' + ' löschen möchtest?');" class="btn btn-danger" role="button">Löschen</a>
+                    <a data-post href="/team/delete/{{this.id}}" onclick="return confirm('Bist du sicher, dass du das Team ' + '{{this.name}}' + ' löschen möchtest?');" class="btn btn-danger" role="button">Löschen</a>
                 </td>
             </tr>
             {{/each}}
         </tbody>
     </table>
 
-    <a href="/team/createMultiple" onclick="return confirm('Sind Sie sicher, dass Sie 16 Teams erstellen möchten?');" class="btn btn-danger mt-3" role="button">Erstelle 16 Teams</a>
-    <a href="/team/deleteAll" onclick="return confirm('Sind Sie sicher, dass Sie alle Teams löschen möchten?');" class="btn btn-danger mt-3" role="button">Alle Teams löschen</a>
-    <a href="/team/clearTeamCounters" onclick="return confirm('Are you sure you want to clear all team counters?');" class="btn btn-primary mt-3" role="button">Clear All Team Counters</a>
+    <a data-post href="/team/createMultiple" onclick="return confirm('Sind Sie sicher, dass Sie 16 Teams erstellen möchten?');" class="btn btn-danger mt-3" role="button">Erstelle 16 Teams</a>
+    <a data-post href="/team/deleteAll" onclick="return confirm('Sind Sie sicher, dass Sie alle Teams löschen möchten?');" class="btn btn-danger mt-3" role="button">Alle Teams löschen</a>
+    <a data-post href="/team/clearTeamCounters" onclick="return confirm('Are you sure you want to clear all team counters?');" class="btn btn-primary mt-3" role="button">Clear All Team Counters</a>
     <a href="/team/downloadAccessCodesCSV" class="btn btn-success mt-3" role="button">Zugangscodes herunterladen</a>
     
 </div>

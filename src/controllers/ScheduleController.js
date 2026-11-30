@@ -23,7 +23,7 @@ router.get('/list', async (req, res) => {
 
 const { ScheduleGenerator } = require("./ScheduleGenerator");
 
-router.get("/generate", async (req, res) => {
+router.post("/generate", async (req, res) => {
   try {
       const scheduleGenerator = await getScheduleGenerator();
       await scheduleGenerator.generateFullSchedule();
@@ -615,7 +615,7 @@ async function getTeamDataById(teamId) {
   }
 }
 
-router.get('/:id/move/up', async (req, res) => {
+router.post('/:id/move/up', async (req, res) => {
     try {
         const gameId = req.params.id;
         const game = await Game.findById(gameId);
@@ -639,7 +639,7 @@ router.get('/:id/move/up', async (req, res) => {
     }
 });
 
-router.get('/:id/move/down', async (req, res) => {
+router.post('/:id/move/down', async (req, res) => {
     try {
         const gameId = req.params.id;
         const game = await Game.findById(gameId);

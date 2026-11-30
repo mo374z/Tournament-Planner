@@ -365,7 +365,7 @@ router.post("/:id/updateLivePage", async (req, res) => {
 });
 
 // end a game
-router.get("/:id/endGame", async (req, res) => {
+router.post("/:id/endGame", async (req, res) => {
   try {
     const gameId = req.params.id;
     const game = await Game.findById(gameId).exec();
