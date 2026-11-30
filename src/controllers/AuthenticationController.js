@@ -9,6 +9,7 @@ const User = mongoose.model('User');
 
 const { verifyToken, isAdmin, jwtSecretkey } = require('../middleware/auth');
 const { initialAdminPassword } = require('../models/db');
+const loginLimiter = require('../middleware/loginLimiter');
 
 var router = express.Router();
 
@@ -134,11 +135,18 @@ router.get('/login', (req, res) => {
 router.post('/login', async (req, res) => {
     const { username, password } = req.body;
 
+    const waitSeconds = loginLimiter.blockedFor(req.ip);
+    if (waitSeconds) {
+        res.set('Retry-After', String(waitSeconds));
+        return res.status(429).send(`Zu viele Fehlversuche. Bitte in ${Math.ceil(waitSeconds / 60)} Minuten erneut versuchen.`);
+    }
+
     try {
         // Check if the username exists in the database
         const user = await User.findOne({ username });
 
         if (!user) {
+            loginLimiter.recordFail(req.ip);
             return res.status(401).send('User not found');
         }
 
@@ -146,6 +154,7 @@ router.post('/login', async (req, res) => {
         const validPassword = await bcrypt.compare(password, user.password);
 
         if (!validPassword) {
+            loginLimiter.recordFail(req.ip);
             return res.status(401).send('Invalid password');
         }
 

@@ -22,6 +22,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?fehlt in .env - bitte ./install.sh benutzen}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?fehlt in .env - bitte ./install.sh benutzen}
       TZ: Europe/Berlin     # die App rechnet mit lokaler Serverzeit
+      TRUST_PROXY: "1"      # Client-IP von Caddy übernehmen (Login-Rate-Limit)
     volumes:
       - teamlogos:/app/public/teamlogos
       - teampictures:/app/public/teampictures

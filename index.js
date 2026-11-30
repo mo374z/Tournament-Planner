@@ -32,6 +32,8 @@ const useHttps = socketConfig.useHttps;
 
 console.log('Starting server with the following configuration:', socketConfig);
 
+// Hinter dem Reverse Proxy (Docker/Caddy) steht die echte Client-IP in X-Forwarded-For
+if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
 app.use(bodyparser.urlencoded({ extended: false }));
 app.use(bodyparser.json());
 app.set('views', path.join(__dirname, '/src/views/'));
