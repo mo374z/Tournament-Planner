@@ -13,16 +13,7 @@ const socketConfig = updateSocketConfig(process.argv.slice(2));
 const Handlebars = require('handlebars');
 
 const cookieParser = require('cookie-parser');
-const session = require('express-session');
 router.use(cookieParser());
-
-// Session configuration for visitor tracking
-router.use(session({
-    secret: 'tournament-planner-visitor-tracking',
-    resave: false,
-    saveUninitialized: true,
-    cookie: { maxAge: 24 * 60 * 60 * 1000 } // 24 hours
-}));
 
 router.use(checkLoginStatus);
 router.use((req, res, next) => {
@@ -75,10 +66,11 @@ async function renderPublicPage(req, res) {
                 generalCounters.totalPageViews += 1;
                 //console.log(`Total Page Views: ${generalCounters.totalPageViews}`);
                 
-                // Check if this is a new unique visitor (based on session)
-                if (!req.session.hasVisited) {
+                // Check if this is a new unique visitor
+                // Ein einfaches Cookie reicht: es schützt nichts, also braucht es weder Session noch Secret
+                if (!req.cookies.visited) {
                     generalCounters.uniqueVisitors += 1;
-                    req.session.hasVisited = true;
+                    res.cookie('visited', '1', { maxAge: 24 * 60 * 60 * 1000, httpOnly: true, sameSite: 'lax' });
                     //console.log(`Unique Visitors: ${generalCounters.uniqueVisitors}`);
                 }
                 
