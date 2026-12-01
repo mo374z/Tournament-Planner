@@ -35,8 +35,33 @@ var GameSchema = new mongoose.Schema({
     gameDisplayName: {
       type: String,
     },
+    extraTimeSeconds: { // played extra time (Nachspielzeit) in seconds
+      type: Number, default: 0
+    },
+    penaltyShootout: {
+      type: new mongoose.Schema({
+        starter: { type: Number, required: true },
+        kicks: [{
+          _id: false,
+          team: { type: Number, required: true },
+          scored: { type: Boolean, required: true },
+        }],
+        finished: { type: Boolean, default: false },
+        revision: { type: Number, default: 0 },
+      }, { _id: false }),
+      default: null,
+    },
     finalPlacement:{
       type: Number, default: null
+    },
+    winnerPlacement: {
+      type: Number, default: null
+    },
+    loserPlacement: {
+      type: Number, default: null
+    },
+    matchId: { // Match-ID aus dem Schedule-Template (z.B. "QF1"); null bei Gruppenspielen/Custom-Spielen
+      type: String, default: null
     }
 
 });

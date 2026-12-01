@@ -64,7 +64,11 @@ router.use((req, res, next) => {
 });
 
 const { ScheduleGenerator } = require("./ScheduleGenerator");
+const { loadTemplate } = require("../services/tournamentTemplate");
+const { phaseMatches, isDummy } = require("../services/tournamentRules");
+const { getPendingDecisions } = require("../services/decisions");
 const { removeLastGoalfromGameAndPlayer } = require("./ScorerController");
+const { summarize, gameWinner } = require("../services/penaltyShootout");
 
 // Start the Websocket server
 server.listen(socketPort, () => {
@@ -92,8 +96,128 @@ app.use(cors());
 let timerInterval = null;
 let timer = 0;
 let isPaused = true;
+let countdownEnded = false;
+let gameStartedOnce = false; // false until the timer was started for the first time (start vs. resume sound)
+
+// Extra time ("Nachspielzeit"): counts upwards after the regular countdown reached 0
+const extraTime = { enabled: false, started: false, finished: false, seconds: 0 };
+
+// Interruption timer: runs while the game is paused (lives on the server so it survives page reloads)
+const pauseState = { current: 0, total: 0, running: false, interval: null };
 
 let infoBannerMessage = ""; // Variable to store the info banner message
+
+// Emits playSound only if the sound type is enabled in the main settings (default: enabled)
+async function emitSound(type) {
+  try {
+    const settings = await MainSettings.findOne({}, "soundOptions").lean();
+    if (settings?.soundOptions?.[type] === false) return;
+  } catch (err) {
+    console.error("Could not read sound settings:", err.message);
+  }
+  io.emit("playSound", type);
+}
+
+function emitExtraState(target = io) {
+  target.emit("timerExtraUpdate", {
+    pauseCurrent: pauseState.current,
+    pauseTotal: pauseState.total,
+    pauseRunning: pauseState.running,
+    overtimeEnabled: extraTime.enabled,
+    overtimeStarted: extraTime.started,
+    overtimeFinished: extraTime.finished,
+    overtimeSeconds: extraTime.seconds,
+  });
+}
+
+function emitTimerState(target = io) {
+  if (extraTime.started && !extraTime.finished) {
+    target.emit("timerUpdate", extraTime.seconds, isPaused, "Overtime", false);
+  } else if (timer === 0) {
+    target.emit("timerUpdate", timer, isPaused, "Ended", false);
+  } else if (isPaused) {
+    target.emit("timerUpdate", timer, isPaused, "Paused", false);
+  } else {
+    target.emit("timerUpdate", timer, isPaused, "Running", timer <= 60);
+  }
+  emitExtraState(target);
+}
+
+function startPauseTimer() {
+  if (pauseState.running) return;
+  pauseState.running = true;
+  pauseState.current = 0;
+  pauseState.interval = setInterval(() => {
+    pauseState.current++;
+    pauseState.total++;
+    emitExtraState();
+  }, 1000);
+  emitExtraState();
+}
+
+function stopPauseTimer() {
+  clearInterval(pauseState.interval);
+  pauseState.interval = null;
+  pauseState.running = false;
+}
+
+//Timer resolution is 1 second !! (timer variable is in seconds)
+function startTimerInterval() {
+  clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    if (isPaused) return;
+    if (extraTime.started) {
+      extraTime.seconds++;
+      io.emit("timerUpdate", extraTime.seconds, isPaused, "Overtime", false);
+      emitExtraState();
+    } else if (timer > 0) {
+      timer--;
+      if (timer === 0 && extraTime.enabled) {
+        extraTime.started = true;
+        extraTime.seconds = 0;
+        io.emit("timerUpdate", extraTime.seconds, isPaused, "Overtime", false);
+        emitExtraState();
+      } else {
+        io.emit("timerUpdate", timer, isPaused, "Running", timer <= 60);
+      }
+    } else if (extraTime.enabled) {
+      extraTime.started = true;
+      extraTime.seconds = 0;
+      io.emit("timerUpdate", extraTime.seconds, isPaused, "Overtime", false);
+      emitExtraState();
+    } else {
+      clearInterval(timerInterval);
+      countdownEnded = true;
+      emitSound("end");
+      io.emit("timerUpdate", timer, isPaused, "Ended", false);
+    }
+  }, 1000);
+}
+
+// Stops the running overtime and the countdown for good, returns the played overtime in seconds
+function finishOvertime() {
+  clearInterval(timerInterval);
+  stopPauseTimer();
+  isPaused = true;
+  countdownEnded = true;
+  extraTime.finished = true;
+  return extraTime.seconds;
+}
+
+async function timerAvailable(socket) {
+  try {
+    const game = await Game.findOne({ status: "active" }, "penaltyShootout").lean().exec();
+    if (game && game.penaltyShootout) {
+      socket.emit("penaltyShootoutError", "Der Timer kann während des Elfmeterschießens nicht verändert werden.");
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error("Error checking timer availability:", err);
+    socket.emit("penaltyShootoutError", "Der Timer konnte nicht verändert werden.");
+    return false;
+  }
+}
 
 // WebSocket logic
 io.on('connection', (socket) => {
@@ -106,49 +230,56 @@ io.on('connection', (socket) => {
     } catch (err) { /* kein oder ungültiges Token: nur lesen */ }
     const control = (event, handler) => socket.on(event, (...args) => { if (mayControl) handler(...args); });
 
-    control('playPauseGame', () => {
+    control('playPauseGame', async () => {
+        if (!await timerAvailable(socket)) return;
+        if (countdownEnded) return;
         if (isPaused) {
             isPaused = false;
-            io.emit('playSound');
-            timerInterval = setInterval(() => {             //Timer resuluion is 1 second !! (timer Variable is in seconds)
-                if (timer > 0 && !isPaused) {
-                    timer--;
-                    const lastMin = timer <= 60;
-                    io.emit('timerUpdate', timer, isPaused, 'Running', lastMin);
-                } else if (timer === 0) {
-                    clearInterval(timerInterval);
-
-          io.emit("playSound");
-
-                    io.emit('timerUpdate', timer, isPaused, 'Ended', false);
-                }
-            }, 1000);
+            stopPauseTimer();
+            emitSound(gameStartedOnce ? 'resume' : 'start');
+            gameStartedOnce = true;
+            startTimerInterval();
+            emitExtraState();
         } else {
             clearInterval(timerInterval);
             isPaused = true;
-            io.emit('timerUpdate', timer, isPaused, 'Paused', false);
+            emitSound('pause');
+            startPauseTimer();
+            emitTimerState();
         }
 });
 
-  control("resetGame", duration => {
+  control("resetGame", async duration => {
+    if (!await timerAvailable(socket)) return;
     //duration is in seconds
     resetTimer(duration);
   });
 
-  control("addPlaybackTime", minutesToAdd => {
-    if (timer + minutesToAdd * 60 > 0) {
-      timer = timer + minutesToAdd * 60;
-      if (!isPaused && timer > 0)
-        io.emit("timerUpdate", timer, isPaused, "Running");
-      if (isPaused) io.emit("timerUpdate", timer, isPaused, "Paused");
-    }
+  control("toggleOvertime", async () => {
+    if (!await timerAvailable(socket)) return;
+    // Can only be (de)activated while the regular countdown is still pending
+    if (countdownEnded || extraTime.started) return;
+    extraTime.enabled = !extraTime.enabled;
+    emitExtraState();
   });
 
-  socket.on("getData", () => {
-    if (isPaused) io.emit("timerUpdate", timer, isPaused, "Paused");
-    if (!isPaused && timer > 0)
-      io.emit("timerUpdate", timer, isPaused, "Running");
-    if (timer === 0) io.emit("timerUpdate", timer, isPaused, "Ended");
+  control("endOvertime", async () => {
+    if (!await timerAvailable(socket)) return;
+    if (!extraTime.started || extraTime.finished) return;
+    finishOvertime();
+    emitSound("end");
+    emitTimerState();
+  });
+
+  socket.on("getData", async () => {
+    emitTimerState();
+    try {
+      const game = await Game.findOne({ status: "active" }).lean().exec();
+      socket.emit("penaltyShootoutUpdate", shootoutPayload(game));
+    } catch (err) {
+      console.error("Error fetching penalty shootout:", err);
+      socket.emit("penaltyShootoutError", "Elfmeterschießen konnte nicht geladen werden.");
+    }
   });
 
   socket.on("disconnect", () => {
@@ -199,16 +330,92 @@ io.on('connection', (socket) => {
 
 function resetTimer(duration) {
     clearInterval(timerInterval);
+    stopPauseTimer();
     console.log('Resetting timer to: ', duration);
     timer = duration;
     isPaused = true;
-    
-    if (duration === 0) {                                //if duration is 0, the game is ended
-        io.emit('timerUpdate', timer, isPaused, 'Ended', false);
+    countdownEnded = false;
+    gameStartedOnce = false;
+    extraTime.enabled = false;
+    extraTime.started = false;
+    extraTime.finished = false;
+    extraTime.seconds = 0;
+    pauseState.current = 0;
+    pauseState.total = 0;
+
+    emitTimerState();
+}
+
+function shootoutPayload(game) {
+  return {
+    gameId: game ? String(game._id) : null,
+    shootout: game && game.penaltyShootout ? summarize(game.penaltyShootout) : null,
+  };
+}
+
+router.post("/:id/shootout/:action", async (req, res) => {
+  try {
+    const game = await Game.findById(req.params.id).lean().exec();
+    if (!game || game.status !== "active") return res.status(409).send("Das Spiel ist nicht aktiv.");
+    if (game.goals[0] !== game.goals[1]) return res.status(409).send("Elfmeterschießen ist nur bei Gleichstand möglich.");
+
+    const action = req.params.action;
+    let shootout = game.penaltyShootout;
+    const filter = { _id: game._id, status: "active", goals: game.goals };
+    if (action === "start") {
+      if (shootout) return res.status(409).send("Das Elfmeterschießen wurde bereits gestartet.");
+      filter.penaltyShootout = null;
+      shootout = { starter: 0, kicks: [], finished: false, revision: 0 };
+    } else {
+      if (!shootout || shootout.finished) return res.status(409).send("Das Elfmeterschießen ist nicht aktiv.");
+      filter["penaltyShootout.revision"] = shootout.revision;
+      const state = summarize(shootout);
+      if (action === "starter-0" || action === "starter-1") {
+        if (shootout.kicks.length) return res.status(409).send("Die beginnende Mannschaft kann nach dem ersten Schuss nicht geändert werden.");
+        shootout.starter = action === "starter-0" ? 0 : 1;
+      } else if (action === "scored" || action === "missed") {
+        if (state.winner !== null) return res.status(409).send("Das Elfmeterschießen ist bereits entschieden.");
+        shootout.kicks.push({ team: state.nextTeam, scored: action === "scored" });
+      } else if (action === "undo") {
+        if (!shootout.kicks.length) return res.status(409).send("Es gibt keinen Schuss zum Zurücknehmen.");
+        shootout.kicks.pop();
+      } else if (action === "finish") {
+        if (state.winner === null) return res.status(409).send("Das Elfmeterschießen ist noch nicht entschieden.");
+        shootout.finished = true;
+      } else {
+        return res.status(400).send("Unbekannte Aktion.");
+      }
+      shootout.revision++;
     }
-    else {                                              //if duration is not 0, the game is ready to start and is paused                   
-        io.emit('timerUpdate', timer, isPaused, 'Paused', false);
+
+    const updated = await Game.findOneAndUpdate(filter, { $set: { penaltyShootout: shootout } }, { returnDocument: "after" }).lean().exec();
+    if (!updated) return res.status(409).send("Das Spiel wurde zwischenzeitlich geändert. Bitte erneut versuchen.");
+    if (action === "start") {
+      clearInterval(timerInterval);
+      stopPauseTimer();
+      isPaused = true;
+      countdownEnded = true;
+      if (extraTime.started) extraTime.finished = true;
+      emitTimerState();
     }
+    const payload = shootoutPayload(updated);
+    io.emit("penaltyShootoutUpdate", payload);
+    res.json(payload);
+  } catch (err) {
+    console.error("Error updating penalty shootout:", err);
+    res.status(500).send("Elfmeterschießen konnte nicht aktualisiert werden.");
+  }
+});
+
+// Gesperrt, solange Teilnehmer nicht feststehen oder eine manuelle Entscheidung zum Spiel offen ist
+async function getBlockReason(game) {
+  if (game.opponents.some((o) => isDummy(o))) return "Die Teilnehmer dieses Spiels stehen noch nicht fest.";
+  if (game.matchId) {
+    const pending = await getPendingDecisions();
+    const decision = pending.find((d) => (d.blocksMatches || []).includes(game.matchId));
+    if (decision) return `Zuerst muss die Entscheidung "${decision.title}" getroffen werden.`;
+  }
+  return null;
 }
 
 // Render the game play page
@@ -216,6 +423,10 @@ router.get("/:id/play", async (req, res) => {
   try {
     const gameId = req.params.id;
     const game = await Game.findById(gameId).exec();
+
+    if (await getBlockReason(game)) {
+      return res.redirect("/schedule/list?blocked=" + game.number);
+    }
 
     const team1 = await Team.findById(game.opponents[0]).exec();
     const team2 = await Team.findById(game.opponents[1]).exec();
@@ -255,6 +466,10 @@ router.post("/start/:id", async (req, res) => {
     const gameId = req.params.id;
     const game = await Game.findById(gameId).exec();
 
+    const blockReason = await getBlockReason(game);
+    if (blockReason) return res.status(409).send(blockReason);
+    if (game.penaltyShootout) return res.status(409).send("Ein Spiel mit Elfmeterschießen kann nicht erneut gestartet werden.");
+
     await Game.updateMany({ status: "active" }, { status: "ENDE" }); // Set other active games to END When new game starts
     await Game.findByIdAndUpdate(gameId, { status: "active" }); // Set the game status to "active"
 
@@ -275,6 +490,9 @@ router.post("/:id/change-score/:teamId/:i", async (req, res) => {
     // Find the game by ID
     const game = await Game.findById(req.params.id).exec();
 
+    if (game.penaltyShootout) {
+      return res.status(409).send("Der Spielstand kann während eines Elfmeterschießens nicht geändert werden.");
+    }
     // check wheter the goals will be decremented below 0 and if so, dont decrement
     if (game.goals[req.params.teamId - 1] < 1 && req.params.i == -1) {
       res.status(304).send("Goals cannot be decremented below 0");
@@ -357,7 +575,7 @@ router.post("/:id/updateLivePage", async (req, res) => {
     const game = await Game.findById(req.params.id).exec();
     res.status(200).send("Game send to Live page successfully");
     io.emit("updateLiveGame", game);
-    io.emit("timerUpdate", timer, isPaused);
+    emitTimerState();
   } catch (err) {
     console.error("Error Updatng Live Page: ", err);
     res.status(500).send("Internal Server Error");
@@ -372,32 +590,35 @@ router.post("/:id/endGame", async (req, res) => {
 
     // Set the game status to "Ended" only if the status is "active"
     if (game.status == "active") {
-      await Game.findByIdAndUpdate(gameId, { status: "Ended" });
+      if (game.penaltyShootout && !game.penaltyShootout.finished) {
+        return res.redirect(`/game/${gameId}/play?error=shootout`);
+      }
+      const mainSettings = await MainSettings.findOne();
+      const template = loadTemplate(mainSettings.scheduleTemplate);
+
+      // K.o.-Spiele dürfen laut Template nicht unentschieden enden
+      if (isKnockoutDrawNotAllowed(game, template)) {
+        return res.redirect(`/game/${gameId}/play?error=draw`);
+      }
+
+      // Stop the timer right away (also while it is running) and keep the played extra time
+      const playedExtraTime = extraTime.started ? extraTime.seconds : 0;
+      clearInterval(timerInterval);
+      stopPauseTimer();
+      isPaused = true;
+
+      await Game.findByIdAndUpdate(gameId, {
+        status: "Ended",
+        extraTimeSeconds: playedExtraTime,
+      });
 
       // Update the team data with the game results
-      await writeGameDataToTeams(game);
+      await writeGameDataToTeams(game, template);
       await genCounters.findOneAndUpdate({}, { $inc: { gamesPlayed: 1 } }); // Increment the overall gamesPlayed counter
 
-      const mainSettings = await MainSettings.findOne();
-      const tournamentConfig = yaml.load(
-          fs.readFileSync(path.join(__dirname, `../config/scheduling_templates/${mainSettings.scheduleTemplate}`), "utf8")
-      );
-      
-      const scheduleGenerator = new ScheduleGenerator(tournamentConfig, mainSettings);
-      
-      const gamePhase = game.gamePhase;
-      if (gamePhase === "Group_Stage") {
-        const subsequentGame = await Game.findOne({
-          number: game.number + 1,
-        }).exec();
-        if (subsequentGame.gamePhase != "Group_Stage") {
-          await scheduleGenerator.updateQuarterFinals();
-        }
-      } else {
-        await scheduleGenerator.updateGeneralKnockout("Semifinals");
-        await scheduleGenerator.updateGeneralKnockout("Finals");
-        await updateFinalRanks();
-      }
+      // Folgespiele (Platzhalter) anhand des Templates neu belegen und Endplatzierungen aktualisieren
+      await new ScheduleGenerator(template, mainSettings).updateSchedule();
+      await updateFinalRanks();
 
       resetTimer(0); // Reset the timer to the value 0 in seconds
 
@@ -410,20 +631,32 @@ router.post("/:id/endGame", async (req, res) => {
   }
 });
 
-const updateTeam = async (team, game, isWinner) => {
+function isKnockoutDrawNotAllowed(game, template) {
+  const ko = template.knockout_stage || {};
+  const isKnockout = game.matchId && phaseMatches(template).some((m) => m.match.id === game.matchId);
+  const requireWinner = !ko.draw_resolution || ko.draw_resolution.require_winner !== false;
+  return Boolean(isKnockout && requireWinner && gameWinner(game) === null);
+}
+
+const updateTeam = async (team, game, isWinner, template) => {
+  const groupKey = template.group_stage.game_phase_key || "Group_Stage";
+  const points = template.group_stage.points || { win: 3, draw: 1, loss: 0 };
+  const isGroup = game.gamePhase === groupKey;
   team.gamesPlayed += 1;
-  team.gamesPlayed_Group_Stage += game.gamePhase === "Group_Stage" ? 1 : 0;
+  team.gamesPlayed_Group_Stage += isGroup ? 1 : 0;
 
   if (isWinner) {
     team.gamesWon += 1;
-    team.points_Group_Stage += game.gamePhase === "Group_Stage" ? 3 : 0;
-    team.points_General += 3;
-  } else if (game.goals[0] === game.goals[1]) {
+    team.points_Group_Stage += isGroup ? points.win : 0;
+    team.points_General += points.win;
+  } else if (game.goals[0] === game.goals[1] && (isGroup || gameWinner(game) === null)) {
     team.gamesDraw += 1;
-    team.points_Group_Stage += game.gamePhase === "Group_Stage" ? 1 : 0;
-    team.points_General += 1;
+    team.points_Group_Stage += isGroup ? points.draw : 0;
+    team.points_General += points.draw;
   } else {
     team.gamesLost += 1;
+    team.points_Group_Stage += isGroup ? points.loss : 0;
+    team.points_General += points.loss;
   }
 
   if (game.opponents[0].toString() === team._id.toString()) {
@@ -431,7 +664,7 @@ const updateTeam = async (team, game, isWinner) => {
     team.goals[0] += game.goals[0]; //add the goals from the game to the team
     team.goals[1] += game.goals[1];
 
-    if (game.gamePhase === "Group_Stage") {
+    if (isGroup) {
       team.goalsGroupStage[0] += game.goals[0]; //add the goals from the game to the gropstage goals
       team.goalsGroupStage[1] += game.goals[1];
     }
@@ -439,7 +672,7 @@ const updateTeam = async (team, game, isWinner) => {
     team.goals[0] += game.goals[1];
     team.goals[1] += game.goals[0];
 
-    if (game.gamePhase === "Group_Stage") {
+    if (isGroup) {
       team.goalsGroupStage[0] += game.goals[1]; //add the goals from the game to the gropstage goals
       team.goalsGroupStage[1] += game.goals[0];
     }
@@ -447,17 +680,21 @@ const updateTeam = async (team, game, isWinner) => {
   return await team.save();
 };
 
-async function writeGameDataToTeams(game) {
+async function writeGameDataToTeams(game, template) {
   try {
-    const team1 = await updateTeam(
+    const isGroup = game.gamePhase === (template.group_stage.game_phase_key || "Group_Stage");
+    const winner = isGroup && game.goals[0] === game.goals[1] ? null : gameWinner(game);
+    await updateTeam(
       await Team.findById(game.opponents[0]),
       game,
-      game.goals[0] > game.goals[1]
+      winner === 0,
+      template
     );
-    const team2 = await updateTeam(
+    await updateTeam(
       await Team.findById(game.opponents[1]),
       game,
-      game.goals[1] > game.goals[0]
+      winner === 1,
+      template
     );
   } catch (err) {
     console.error("Error updating teams:", err);
@@ -596,13 +833,16 @@ router.post("/autoPlayGames/:limit", async (req, res) => {
     let lastGamePlayed = 0;
 
     
+    const settingsForTemplate = await MainSettings.findOne({});
+    const template = loadTemplate(settingsForTemplate.scheduleTemplate);
+
     for(lastGamePlayed; lastGamePlayed <= limit; lastGamePlayed++) {
-      let games = await Game.find({ status: { $ne: "Ended" }, number: { $lte: limit } }).exec();
+      let games = await Game.find({ status: { $ne: "Ended" }, number: { $lte: limit } }).sort({ number: 1 }).exec();
+      let playedAny = false;
 
       for (const game of games) {   // Loop through all games fetched
-          if (game.isDummy) {
-              console.log("Game is a dummy: ", game);
-              continue;
+          if (game.opponents.some((o) => isDummy(o))) {
+              continue; // Teilnehmer stehen noch nicht fest
           }
 
           console.log("Auto-playing game: ", game.number);
@@ -610,8 +850,8 @@ router.post("/autoPlayGames/:limit", async (req, res) => {
           let goalsTeam1 = Math.floor(Math.random() * 8); // Random number between 0 and 7
           let goalsTeam2 = Math.floor(Math.random() * 8);
 
-          // if the game is not a group stage game, avoid draws
-          if (game.gamePhase !== "Group_Stage" && goalsTeam1 === goalsTeam2) {
+          // Spiele, die laut Template nicht unentschieden enden dürfen, bekommen immer einen Sieger
+          if (goalsTeam1 === goalsTeam2 && isKnockoutDrawNotAllowed({ matchId: game.matchId, goals: [goalsTeam1, goalsTeam2] }, template)) {
               if (Math.random() < 0.5) {
                   goalsTeam1 += 1;
               } else {
@@ -659,38 +899,19 @@ router.post("/autoPlayGames/:limit", async (req, res) => {
 
           // Update game status to "Ended"
           game.status = "Ended";
-          lastGamePlayed = game.number; // Store the last game played
+          playedAny = true;
           await game.save();
 
           // Update team and general counters
-          await writeGameDataToTeams(game);
+          await writeGameDataToTeams(game, template);
           await genCounters.findOneAndUpdate({}, { $inc: { gamesPlayed: 1 } });
 
-          // Update placeholder games if necessary
-          const tournamentConfig = yaml.load(
-              fs.readFileSync(path.join(__dirname, `../config/scheduling_templates/${mainSettings.scheduleTemplate}`), "utf8")
-          );
-          
-          const scheduleGenerator = new ScheduleGenerator(tournamentConfig, mainSettings);
-          
-          const gamePhase = game.gamePhase;
-          if (gamePhase === "Group_Stage") {
-            const subsequentGame = await Game.findOne({
-              number: game.number + 1,
-            }).exec();
-            if (subsequentGame.gamePhase != "Group_Stage") {
-              console.log("updating QuarterFinals");
-              await scheduleGenerator.updateQuarterFinals();
-              break;      //Break the loop to fetch the new games
-            }
-          } else {
-            console.log("updating Semifinals and Finals");
-            await scheduleGenerator.updateGeneralKnockout("Semifinals");
-            await scheduleGenerator.updateGeneralKnockout("Finals");
-            await updateFinalRanks();
-            break;      //Break the loop to fetch the new games
-          }
+          // Platzhalter-Spiele anhand des Templates neu belegen
+          const changed = await new ScheduleGenerator(template, mainSettings).updateSchedule({ autoResolve: true });
+          await updateFinalRanks();
+          if (changed > 0) break; // Neue Paarungen: Spiele neu laden
       }
+      if (!playedAny) break;
   }
 
     res.status(200).send("Spiele erfolgreich automatisch gespielt.");

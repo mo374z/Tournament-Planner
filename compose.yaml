@@ -29,6 +29,9 @@ services:
       - certificates:/app/public/certificates
       - presentations:/app/public/presentations
       - backups:/app/backup
+      # Werbebilder und Spiel-Sounds: ein neues Volume übernimmt beim ersten Start die mitgelieferten Dateien aus dem Image
+      - carousel:/app/public/images/carousel
+      - sounds:/app/src/static/sounds
     networks: [db, web]
     depends_on:
       mongo:
@@ -62,6 +65,8 @@ volumes:
   certificates:
   presentations:
   backups:
+  carousel:
+  sounds:
   caddy_data:
 
 networks:

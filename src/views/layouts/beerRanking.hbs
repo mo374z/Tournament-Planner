@@ -8,6 +8,7 @@
         box-shadow: 0 10px 40px rgba(0,0,0,0.2);
         margin: 20px auto;
         max-width: 1600px;
+        zoom: 0.8;
     }
     
     .trophy {
@@ -15,15 +16,15 @@
         animation: bounce 2s infinite;
     }
     
-    h1 {
+    .ranking-container h1 {
         font-size: 3rem !important;
     }
     
-    h2 {
+    .ranking-container h2 {
         font-size: 2.2rem !important;
     }
     
-    h4 {
+    .ranking-container h4 {
         font-size: 1.8rem !important;
     }
     
@@ -51,10 +52,11 @@
     /* Bier-Balken Styling */
     .beer-chart-container {
         position: relative;
-        height: 550px;
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-around;
+        min-height: 550px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-items: stretch;
+        gap: 16px;
         padding: 50px 20px 20px 20px;
         background: linear-gradient(to bottom, #f8f9fa 0%, #e9ecef 100%);
         border-radius: 15px;
@@ -65,13 +67,12 @@
         display: flex;
         flex-direction: column;
         align-items: center;
-        flex: 1;
-        max-width: 200px;
-        margin: 0 10px;
+        justify-content: flex-end;
+        min-width: 0;
     }
     
     .beer-bar {
-        width: 100%;
+        width: min(100%, 150px);
         position: relative;
         border-radius: 10px 10px 5px 5px;
         box-shadow: 0 5px 15px rgba(0,0,0,0.3);
@@ -324,12 +325,15 @@
     .beer-label {
         margin-top: 15px;
         text-align: center;
+        min-width: 0;
+        max-width: 100%;
     }
     
     .beer-label h4 {
         font-weight: bold;
         margin-bottom: 5px;
         font-size: 1.5rem !important;
+        overflow-wrap: anywhere;
     }
     
     .beer-label p {
@@ -393,6 +397,149 @@
         background: linear-gradient(135deg, #dc3545, #c82333);
         color: white;
     }
+
+    .ranking-card-body {
+        flex-wrap: wrap;
+        gap: 12px 0;
+    }
+
+    .ranking-team-name {
+        flex: 1 1 120px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .ranking-score {
+        flex: 0 1 auto;
+        min-width: 0;
+        margin-left: auto;
+    }
+
+    .ranking-score h2 {
+        font-size: clamp(1rem, 2vw, 2.2rem) !important;
+        white-space: nowrap;
+    }
+
+    .ranking-score small {
+        white-space: nowrap;
+    }
+
+    @media (max-width: 767.98px) {
+        .ranking-container {
+            padding: 24px;
+            margin: 16px 12px;
+        }
+
+        .ranking-container h1 {
+            font-size: clamp(2rem, 8vw, 3rem) !important;
+            overflow-wrap: anywhere;
+        }
+
+        .ranking-container h3 {
+            font-size: clamp(1.25rem, 4vw, 1.75rem);
+        }
+
+        .ranking-card-body {
+            column-gap: 12px;
+        }
+
+        .rank-badge {
+            width: 52px;
+            height: 52px;
+            flex: 0 0 52px;
+            font-size: 1.5rem;
+        }
+
+        .ranking-team-name {
+            margin-left: 0 !important;
+        }
+
+        .ranking-score {
+            flex: 1 0 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            padding-left: 64px;
+            text-align: left !important;
+        }
+
+        .ranking-score h2 {
+            margin: 0;
+        }
+
+        .beer-chart-container {
+            min-height: 480px;
+            gap: 8px;
+            padding: 44px 12px 16px;
+        }
+
+        .beer-bar {
+            max-width: 110px;
+        }
+
+        .beer-label h4 {
+            font-size: clamp(1rem, 4vw, 1.35rem) !important;
+        }
+
+        .beer-label .badge {
+            font-size: 0.95rem;
+            padding: 6px 12px;
+        }
+    }
+
+    @media (max-width: 420px) {
+        .ranking-container {
+            padding: 18px 14px;
+        }
+
+        .ranking-score {
+            padding-left: 0;
+        }
+
+        .beer-chart-container {
+            gap: 4px;
+            padding-right: 8px;
+            padding-left: 8px;
+        }
+
+        .beer-label p,
+        .beer-label .badge {
+            font-size: 0.85rem;
+        }
+
+        .text-center .btn-lg {
+            display: block;
+            width: 100%;
+            margin: 10px 0 !important;
+        }
+    }
+    .frozen-blur {
+        filter: blur(18px);
+        pointer-events: none;
+        user-select: none;
+    }
+
+    .frozen-wrapper {
+        position: relative;
+    }
+
+    .frozen-banner {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 10;
+        width: 90%;
+        text-align: center;
+        font-size: 2.2rem;
+        font-weight: bold;
+        color: #0d6efd;
+        background: rgba(255, 255, 255, 0.85);
+        border-radius: 16px;
+        padding: 1rem 1.5rem;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+    }
 </style>
 
 <div class="ranking-container">
@@ -405,20 +552,22 @@
     <hr>
     
     {{#if teams}}
-    <div class="row">
+    <div class="{{#if frozen}}frozen-wrapper{{/if}}">
+    {{#if frozen}}<div class="frozen-banner">❄️ Die Ranking-Anzeige ist eingefroren – die Spannung steigt!</div>{{/if}}
+    <div class="row {{#if frozen}}frozen-blur{{/if}}" {{#if frozen}}aria-hidden="true"{{/if}}>
         <!-- Linke Seite: Rangliste -->
         <div class="col-md-5">
             <h3 class="mb-4">🏅 Rangliste</h3>
             {{#each teams}}
             <div class="card shadow-sm mb-3">
-                <div class="card-body d-flex align-items-center">
+                <div class="card-body d-flex align-items-center ranking-card-body">
                     <div class="rank-badge {{#if (gt @index 2)}}rank-other{{else}}rank-{{math @index '+' 1}}{{/if}}">
                         {{math @index '+' 1}}
                     </div>
-                    <div class="ms-4 flex-grow-1">
+                    <div class="ms-4 flex-grow-1 ranking-team-name">
                         <h4 class="mb-0">{{this.name}}</h4>
                     </div>
-                    <div class="text-end">
+                    <div class="text-end ranking-score">
                         <h2 class="mb-0" style="color: #ffa500;">
                             🏆 <span id="count-{{this._id}}">{{this.drinksCount.points}}</span> Pkt
                         </h2>
@@ -432,7 +581,6 @@
         <!-- Rechte Seite: Bier-Balkendiagramm -->
         <div class="col-md-7">
             <h3 class="mb-4">🍺 Top 3 Visualisierung</h3>
-            <div class="beer-chart-container" id="beerChartContainer" data-max-points="{{maxPoints}}">
             <div class="beer-chart-container" id="beerChartContainer" data-max-points="{{maxPoints}}">
                 {{#each topThree}}
                 <div class="beer-bar-wrapper">
@@ -460,28 +608,20 @@
             </div>
         </div>
     </div>
-    
-    <div class="text-center mt-4">
-        <button class="btn btn-primary btn-lg" onclick="window.location.reload()">
-            🔄 Aktualisieren
-        </button>
-        <a href="/cashier/order" class="btn btn-secondary btn-lg ms-2">
-            ← Zurück zur Bestellung
-        </a>
     </div>
+    
     {{else}}
     <div class="no-data">
         <h3>Noch keine Daten verfügbar</h3>
         <p>Sobald Teams Weizen bestellen, erscheint hier das Ranking.</p>
     </div>
-    
-    <div class="text-center mt-4">
-        <a href="/cashier/order" class="btn btn-secondary btn-lg">
-            ← Zurück zur Bestellung
-        </a>
-    </div>
     {{/if}}
 </div>
+
+<!-- Notfall-Aktualisieren -->
+<button type="button" onclick="window.location.reload()" title="Aktualisieren"
+    style="position: fixed; bottom: 20px; left: 20px; z-index: 1000; font-size: 1.1rem; padding: 6px 14px; opacity: 0.6;"
+    class="btn btn-outline-secondary">🔄 Aktualisieren</button>
 
 <!-- Verbindungsstatus -->
 <div id="connectionStatus" class="connection-status status-disconnected">
@@ -490,6 +630,10 @@
 
 <script>
     const socket = io('{{socketConfig.protocol}}://{{socketConfig.host}}:{{socketConfig.socketPort}}');
+    const isFrozen = {{#if frozen}}true{{else}}false{{/if}};
+
+    // Seite neu laden, wenn Ranking ein-/ausgefroren oder deaktiviert wird
+    socket.on('beerRankingStateChanged', () => window.location.reload());
     
     const connectionStatus = document.getElementById('connectionStatus');
     
@@ -536,6 +680,7 @@
     
     // Initialize beer bars on page load
     async function initializeBeerBars() {
+        if (isFrozen) return;
         const response = await fetch('/cashier/api/ranking');
         const result = await response.json();
 
@@ -658,8 +803,8 @@
                                 barElement.style.height = `${newHeight}px`;
                                 barElement.dataset.points = newValue;
                             }
-                        });
-                    }
+                        }
+                    });
                 }
             }
         } catch (err) {

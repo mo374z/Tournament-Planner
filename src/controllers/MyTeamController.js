@@ -6,7 +6,7 @@ const Team = mongoose.model('Team');
 const Player = mongoose.model('Player');
 const MainSettings = mongoose.model('MainSettings');
 const cookieParser = require('cookie-parser');
-const { checkLoginStatus, jwtSecretkey } = require('../middleware/auth');
+const { checkLoginStatus, isAdmin, jwtSecretkey } = require('../middleware/auth');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -71,6 +71,40 @@ router.get("/login", checkLoginStatus, async (req, res) => {
     });
   } catch (err) {
     console.log("Error loading MyTeam login: " + err);
+    res.status(500).send("Internal Server Error");
+  }
+});
+
+const DEFAULT_LOGO_PATH = '/teamlogos/default_logo.png';
+
+// Admin: manage uploaded team logos
+router.get("/logos", checkLoginStatus, isAdmin, async (req, res) => {
+  try {
+    const teams = await Team.find({ 'logo.path': { $exists: true, $ne: DEFAULT_LOGO_PATH } })
+      .select('name logo.path').sort({ name: 1 }).exec();
+    res.render("layouts/myTeamLogos", { teams: teams });
+  } catch (err) {
+    console.log("Error loading team logos: " + err);
+    res.status(500).send("Internal Server Error");
+  }
+});
+
+// Admin: delete an uploaded team logo (reset to default)
+router.post("/logos/:id/delete", checkLoginStatus, isAdmin, async (req, res) => {
+  try {
+    const team = await Team.findById(req.params.id).exec();
+    if (team && team.logo?.path && team.logo.path !== DEFAULT_LOGO_PATH) {
+      const filePath = path.join('public', 'teamlogos', path.basename(team.logo.path));
+      fs.unlink(filePath, () => {});
+      team.logo.path = DEFAULT_LOGO_PATH;
+      team.logo.position = { x: 0.5, y: 0.5 };
+      team.logo.scale = 0.5;
+      team.logo.backgroundColor = '#f8f9fa';
+      await team.save();
+    }
+    res.redirect('/myteam/logos');
+  } catch (err) {
+    console.log("Error deleting team logo: " + err);
     res.status(500).send("Internal Server Error");
   }
 });
@@ -232,6 +266,27 @@ router.get("/dashboard", async (req, res) => {
     // Get players for this team
     const players = await Player.find({ team: team._id }).exec();
 
+    let beerRanking = null;
+    const beerOptions = mainSettings.beerRankingOptions || {};
+    const beerRankingEnabled = beerOptions.enabled !== false;
+    const beerRankingFrozen = beerRankingEnabled && beerOptions.frozen === true;
+    const showBeerRanking = beerRankingEnabled && !!mainSettings.myTeamPageOptions?.showBeerRanking;
+    if (showBeerRanking && beerRankingFrozen) {
+      // Eingefroren: nur Platzhalter, keine echten Werte an die Seite senden
+      beerRanking = { frozen: true, rank: 8, points: 88, weizen: 8, pils: 8 };
+    } else if (showBeerRanking) {
+      const rankedTeams = await Team.find({ 'drinksCount.points': { $gt: 0 } })
+        .sort({ 'drinksCount.points': -1 })
+        .select('_id');
+      const rankIndex = rankedTeams.findIndex(rankedTeam => rankedTeam._id.equals(team._id));
+      beerRanking = {
+        rank: rankIndex === -1 ? null : rankIndex + 1,
+        points: team.drinksCount?.points || 0,
+        weizen: team.drinksCount?.weizen || 0,
+        pils: team.drinksCount?.pils || 0
+      };
+    }
+
     if(team.imagePath === undefined || team.imagePath === null){
       team.imagePath = '/teampictures/default.jpg';
     }
@@ -258,6 +313,7 @@ router.get("/dashboard", async (req, res) => {
         imagePath: team.imagePath,
         logo: team.logo || {},
         finalPlacement: team.finalPlacement,
+        beerRanking: beerRanking,
         _id: team._id // Add team ID for upload form
     };
 
@@ -267,6 +323,7 @@ router.get("/dashboard", async (req, res) => {
       pastGames: pastGames,
       players: players,
       mainSettings: mainSettings, // Pass mainSettings to check upload permission
+      showBeerRanking: showBeerRanking,
       viewTitle: `MyTeam: ${team.name}`
     });
   } catch (err) {
@@ -334,10 +391,10 @@ router.post("/uploadLogo", uploadLogo.single("teamLogo"), async (req, res) => {
       });
     }
 
-    // Verify that the team in cookie matches the form teamId for security
-    if (teamId !== req.body.teamId) {
-      return res.status(403).render("layouts/error", {
-        message: "Keine Berechtigung für dieses Team."
+    // The team is identified by the login cookie, not by the form field
+    if (!req.file) {
+      return res.status(400).render("layouts/error", {
+        message: "Keine Datei hochgeladen."
       });
     }
 

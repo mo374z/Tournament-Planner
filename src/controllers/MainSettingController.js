@@ -6,6 +6,7 @@ const genCounters = mongoose.model('generalCounters');
 const { commonMiddleware } = require('../middleware/auth');
 const path = require('path');
 const fs = require('fs');
+const { parseLocalInput } = require('../services/timezone');
 
 commonMiddleware(router, ['admin']); // Only admins can access the main settings page
 
@@ -20,6 +21,7 @@ const defaultgoalsforSekt = 10;
 
 
 const { listDbs, listBackups, backupDb, restoreDb, createDb, backupPathArchive, backupPathJSON } = require('../models/db'); // Import the listDbs function from the db.js file
+const { listTemplates } = require('../services/tournamentTemplate');
 
 function createDefaultMainSettings() {
     return new MainSettings({
@@ -35,6 +37,7 @@ function createDefaultMainSettings() {
         publicPageOptions: {
             showAdvertisingPosters: true,
             showRankingTable: false,
+            showLiveGame: false,
         },
         liveGamePageOptions: {
             showTeamLogos: true
@@ -45,7 +48,8 @@ function createDefaultMainSettings() {
         myTeamPageOptions: {
             myTeamEnabled: false,
             allowImageUpload: false,
-            allowLogoUpload: false
+            allowLogoUpload: false,
+            showBeerRanking: false
         }
     });
 }
@@ -86,7 +90,7 @@ router.get('/', async (req, res) => {
         const backupDbs = listBackups();  // Get a list of all backup databases
 
         // Render the edit page with the MainSettings data
-        res.render('layouts/editMainSettings', { mainSettings, generalCounters, dbs, dbName, backupDbs });
+        res.render('layouts/editMainSettings', { mainSettings, generalCounters, dbs, dbName, backupDbs, scheduleTemplates: listTemplates() });
     } catch (err) {
         console.error('Error fetching MainSettings data:', err);
         res.status(500).send('Internal Server Error');
@@ -155,6 +159,7 @@ router.post('/restoreDB', async (req, res) => {
 router.post('/', async (req, res) => {
     try {
         const {
+            scheduleTemplate,
             TornamentStartTime,
             timeBetweenGamesInMin,
             gameDurationGroupStageInMin,
@@ -181,7 +186,10 @@ router.post('/', async (req, res) => {
             mainSettings = createDefaultMainSettings();
         }
 
-        mainSettings.TornamentStartTime = TornamentStartTime;
+        mainSettings.TornamentStartTime = parseLocalInput(TornamentStartTime);
+        if (scheduleTemplate && listTemplates().some(t => t.file === scheduleTemplate)) {
+            mainSettings.scheduleTemplate = scheduleTemplate;
+        }
         mainSettings.timeBetweenGames = timeBetweenGames;
         mainSettings.gameDurationGroupStage = gameDurationGroupStage;
         mainSettings.gameDurationQuarterfinals = gameDurationQuarterfinals;
@@ -209,7 +217,7 @@ router.post('/', async (req, res) => {
 // POST route to handle form submission and update Public Page Settings
 router.post('/publicPageSettings', async (req, res) => {
     try {
-        const { showAdvertisingPosters, showRankingTable } = req.body;
+        const { showAdvertisingPosters, showRankingTable, showLiveGame } = req.body;
 
         // Find the MainSettings document and update its values
         const mainSettings = await MainSettings.findOne({});
@@ -221,7 +229,8 @@ router.post('/publicPageSettings', async (req, res) => {
 
         mainSettings.publicPageOptions = {
             showAdvertisingPosters: showAdvertisingPosters === 'on',
-            showRankingTable: showRankingTable === 'on'
+            showRankingTable: showRankingTable === 'on',
+            showLiveGame: showLiveGame === 'on'
         };
 
         // Save the updated MainSettings
@@ -314,7 +323,7 @@ router.post('/liveGamePageSettings', async (req, res) => {
 // POST route to handle MyTeam Settings
 router.post('/myTeamSettings', async (req, res) => {
     try {
-        const { myTeamEnabled, allowImageUpload, allowLogoUpload, allowPlayerAdd, allowCertificateDownload } = req.body;
+        const { myTeamEnabled, allowImageUpload, allowLogoUpload, allowPlayerAdd, allowCertificateDownload, showBeerRanking } = req.body;
 
         // Find the MainSettings document and update its values
         let mainSettings = await MainSettings.findOne({});
@@ -334,6 +343,11 @@ router.post('/myTeamSettings', async (req, res) => {
         mainSettings.myTeamPageOptions.allowLogoUpload = allowLogoUpload === 'on';
         mainSettings.myTeamPageOptions.allowPlayerAdd = allowPlayerAdd === 'on';
         mainSettings.myTeamPageOptions.allowCertificateDownload = allowCertificateDownload === 'on';
+        const beerEnabled = !mainSettings.beerRankingOptions || mainSettings.beerRankingOptions.enabled !== false;
+        // Bei deaktiviertem Bier-Ranking ist die Checkbox gesperrt und wird nicht gesendet -> bisherigen Wert behalten
+        if (beerEnabled) {
+            mainSettings.myTeamPageOptions.showBeerRanking = showBeerRanking === 'on';
+        }
 
         // Save the updated MainSettings
         await mainSettings.save();
@@ -350,6 +364,37 @@ router.post('/myTeamSettings', async (req, res) => {
         res.status(500).send('Internal Server Error');
     }
 });
+// POST route to handle Beer Ranking Settings
+router.post('/beerRankingSettings', async (req, res) => {
+    try {
+        const { beerRankingEnabled, beerRankingFrozen } = req.body;
+
+        let mainSettings = await MainSettings.findOne({});
+        if (!mainSettings) {
+            mainSettings = createDefaultMainSettings();
+        }
+
+        const enabled = beerRankingEnabled === 'on';
+        mainSettings.beerRankingOptions = {
+            enabled,
+            frozen: enabled && beerRankingFrozen === 'on'
+        };
+
+        await mainSettings.save();
+
+        if (global.invalidateMainSettingsCache) {
+            global.invalidateMainSettingsCache();
+        }
+        if (global.io) {
+            global.io.emit('beerRankingStateChanged');
+        }
+
+        res.redirect('/mainSettings');
+    } catch (err) {
+        console.error('Error updating Beer Ranking Settings:', err);
+        res.status(500).send('Internal Server Error');
+    }
+});
 // POST route to reset general counters /mainSettings/resetCounters
 router.post('/resetCounters', async (req, res) => {
     try {
@@ -363,7 +408,7 @@ router.post('/resetCounters', async (req, res) => {
             goalSektCounter: mainSettings.goalsforSekt,
             wonSektBottles: 0,
             // Add other fields and their reset values if needed
-        }, { new: true });
+        }, { returnDocument: 'after' });
 
         // Redirect to the main settings page after resetting counters
         res.redirect('/mainSettings');
@@ -601,7 +646,100 @@ async function checkForMainSettings() {
     }
 }
 
-//exort the router and the createMainSettings function
+const multer = require('multer');
+
+// ---- Advertising images management (public/images/carousel) ----
+const adsDir = path.join(__dirname, '../../public/images/carousel');
+const adExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.svg'];
+const adUpload = multer({
+    storage: multer.diskStorage({
+        destination: (req, file, cb) => { fs.mkdirSync(adsDir, { recursive: true }); cb(null, adsDir); },
+        filename: (req, file, cb) => {
+            const safe = path.basename(file.originalname).replace(/[^\w.\-äöüÄÖÜß]/g, '_');
+            cb(null, fs.existsSync(path.join(adsDir, safe)) ? `${Date.now()}_${safe}` : safe);
+        }
+    }),
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => cb(null, adExtensions.includes(path.extname(file.originalname).toLowerCase()))
+});
+
+router.get('/ads', (req, res) => {
+    const images = fs.existsSync(adsDir)
+        ? fs.readdirSync(adsDir).filter(f => adExtensions.includes(path.extname(f).toLowerCase()))
+        : [];
+    res.render('layouts/manageAds', { images });
+});
+
+router.post('/ads/upload', adUpload.array('adImages', 20), (req, res) => {
+    res.redirect('/mainSettings/ads');
+});
+
+router.post('/ads/delete', (req, res) => {
+    const file = path.basename(req.body.filename || '');
+    const full = path.join(adsDir, file);
+    if (file && adExtensions.includes(path.extname(file).toLowerCase()) && fs.existsSync(full)) {
+        fs.unlinkSync(full);
+    }
+    res.redirect('/mainSettings/ads');
+});
+
+// ---- Sound settings (stored as src/static/sounds/<name>.mp3) ----
+const soundsDir = path.join(__dirname, '../static/sounds');
+const soundNames = { start: 'startsound', pause: 'pausesound', resume: 'resumesound', end: 'endsound' };
+const soundUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => cb(null, path.extname(file.originalname).toLowerCase() === '.mp3')
+});
+
+router.post('/sounds/upload/:type', soundUpload.single('soundFile'), (req, res) => {
+    const name = soundNames[req.params.type];
+    if (!name || !req.file) {
+        return res.redirect('/mainSettings?soundError=1#sounds');
+    }
+    fs.mkdirSync(soundsDir, { recursive: true });
+    fs.writeFileSync(path.join(soundsDir, `${name}.mp3`), req.file.buffer);
+    res.redirect('/mainSettings?soundSaved=1#sounds');
+});
+
+router.post('/sounds/toggle/:type', express.json(), async (req, res) => {
+    if (!soundNames[req.params.type]) return res.status(400).json({ ok: false });
+    try {
+        const mainSettings = (await MainSettings.findOne({})) || createDefaultMainSettings();
+        mainSettings.soundOptions[req.params.type] = req.body.enabled === true;
+        await mainSettings.save();
+        res.json({ ok: true });
+    } catch (err) {
+        console.error('Error updating sound settings:', err);
+        res.status(500).json({ ok: false });
+    }
+});
+
+router.get('/sounds/download/:type', (req, res) => {
+    const name = soundNames[req.params.type];
+    const file = name && path.join(soundsDir, `${name}.mp3`);
+    if (!file || !fs.existsSync(file)) {
+        return res.status(404).send('Kein Sound hochgeladen');
+    }
+    res.download(file, `${name}.mp3`);
+});
+
+router.post('/sounds/delete/:type', (req, res) => {
+    const name = soundNames[req.params.type];
+    const file = name && path.join(soundsDir, `${name}.mp3`);
+    if (file && fs.existsSync(file)) fs.unlinkSync(file);
+    res.redirect('/mainSettings#sounds');
+});
+
+// Exposes which sounds exist so the settings page can show their state
+router.get('/sounds/status', (req, res) => {
+    const status = {};
+    for (const [type, name] of Object.entries(soundNames)) {
+        status[type] = fs.existsSync(path.join(soundsDir, `${name}.mp3`));
+    }
+    res.json(status);
+});
+
 module.exports = {
     router,
     checkForMainSettings 

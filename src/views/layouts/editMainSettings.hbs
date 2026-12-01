@@ -49,6 +49,11 @@
             </button>
         </li>
         <li class="nav-item" role="presentation">
+            <button class="nav-link" id="sounds-tab" data-bs-toggle="tab" data-bs-target="#sounds-tab-pane" type="button" role="tab" aria-controls="sounds-tab-pane" aria-selected="false">
+                <i class="fas fa-volume-up me-2"></i>Sounds
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
             <button class="nav-link" id="stats-tab" data-bs-toggle="tab" data-bs-target="#stats-tab-pane" type="button" role="tab" aria-controls="stats-tab-pane" aria-selected="false">
                 <i class="fas fa-chart-bar me-2"></i>Statistiken
             </button>
@@ -68,17 +73,49 @@
                         <div class="card-body">
                             <form action="/mainSettings" method="POST" autocomplete="off">
                                 <div class="row g-3">
-                                    <div class="col-md-6">
+                                    <div class="col-12">
                                         <label for="scheduleTemplate" class="form-label">Schedule Template:</label>
                                         <select id="scheduleTemplate" name="scheduleTemplate" required class="form-select">
-                                            <option value="4groups_4teams.yaml" {{#if (eqref mainSettings.scheduleTemplate "4groups_4teams.yaml" )}}selected{{/if}}>4groups_4teams</option>
+                                            {{#each scheduleTemplates}}
+                                            <option value="{{this.file}}" data-description="{{this.description}}" {{#if (eqref ../mainSettings.scheduleTemplate this.file)}}selected{{/if}} {{#unless this.valid}}disabled{{/unless}}>{{this.name}}{{#unless this.valid}} (ungültig){{/unless}}</option>
+                                            {{/each}}
                                         </select>
+                                        <div id="scheduleTemplateDescription" class="bg-light border rounded p-3 mt-2 small" style="white-space: pre-line;"></div>
+                                        <script>
+                                            (function () {
+                                                var select = document.getElementById('scheduleTemplate');
+                                                var target = document.getElementById('scheduleTemplateDescription');
+                                                function show() {
+                                                    var option = select.options[select.selectedIndex];
+                                                    target.textContent = option ? option.getAttribute('data-description') || '' : '';
+                                                }
+                                                select.addEventListener('change', show);
+                                                show();
+                                            })();
+                                        </script>
                                     </div>
-                                    <div class="col-md-6">
+                                    <div class="col-12">
                                         <label for="TornamentStartTime" class="form-label">Tournament Start Time:</label>
                                         <input type="datetime-local" id="TornamentStartTime" name="TornamentStartTime"
                                             value="{{#if mainSettings.TornamentStartTime}}{{ formatDateTime mainSettings.TornamentStartTime }}{{/if}}"
                                             required class="form-control">
+                                        <div id="startTimeHint" class="form-text"></div>
+                                        <script>
+                                            (function () {
+                                                // Eingegebene Zeit gilt immer als Zeit in Deutschland (24h), unabhängig von Browser-Sprache/-Zeitzone
+                                                var input = document.getElementById('TornamentStartTime');
+                                                var hint = document.getElementById('startTimeHint');
+                                                function show() {
+                                                    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(input.value);
+                                                    hint.textContent = m
+                                                        ? 'Turnierbeginn: ' + m[3] + '.' + m[2] + '.' + m[1] + ' um ' + m[4] + ':' + m[5] + ' Uhr (Zeitzone Europe/Berlin)'
+                                                        : '';
+                                                }
+                                                input.addEventListener('input', show);
+                                                input.addEventListener('change', show);
+                                                show();
+                                            })();
+                                        </script>
                                     </div>
                                     <div class="col-md-6">
                                         <label for="timeBetweenGames" class="form-label">Zeit zwischen Spielen (min):</label>
@@ -329,8 +366,8 @@
         <!-- Display Tab -->
         <div class="tab-pane fade" id="display-tab-pane" role="tabpanel" aria-labelledby="display-tab" tabindex="0">
             <div class="row g-4">
-                <!-- Public Page Settings -->
                 <div class="col-lg-6">
+                    <!-- Public Page Settings -->
                     <div class="card border border-secondary shadow-sm">
                         <div class="card-header bg-primary text-white">
                             <h5 class="mb-0"><i class="fas fa-globe me-2"></i>Öffentliche Hauptseite</h5>
@@ -349,7 +386,13 @@
                                         <i class="fas fa-trophy me-2"></i>Rangliste anzeigen
                                     </label>
                                 </div>
-                                <div class="d-grid">
+                                <div class="form-check form-switch mb-3">
+                                    <input class="form-check-input" type="checkbox" id="showLiveGame" name="showLiveGame" {{#if mainSettings.publicPageOptions.showLiveGame}}checked{{/if}}>
+                                    <label class="form-check-label" for="showLiveGame">
+                                        <i class="fas fa-futbol me-2"></i>Live-Spiel anzeigen
+                                    </label>
+                                </div>
+                                <div class="d-grid gap-2">
                                     <button type="submit" class="btn btn-primary">
                                         <i class="fas fa-save me-2"></i>Speichern
                                     </button>
@@ -357,38 +400,9 @@
                             </form>
                         </div>
                     </div>
-                </div>
 
-                <!-- Live Game Page Settings -->
-                <div class="col-lg-6">
-                    <div class="card border border-secondary shadow-sm">
-                        <div class="card-header bg-success text-white">
-                            <h5 class="mb-0"><i class="fas fa-tv me-2"></i>Live Game Seite</h5>
-                        </div>
-                        <div class="card-body">
-                            <form action="/mainSettings/liveGamePageSettings" method="POST" autocomplete="off">
-                                <div class="form-check form-switch mb-3">
-                                    <input class="form-check-input" type="checkbox" id="showTeamLogos" name="showTeamLogos" {{#if mainSettings.liveGamePageOptions.showTeamLogos}}checked{{/if}}>
-                                    <label class="form-check-label" for="showTeamLogos">
-                                        <i class="fas fa-shield-alt me-2"></i>Team-Logos anzeigen
-                                    </label>
-                                </div>
-                                <small class="text-muted mb-3 d-block">
-                                    <i class="fas fa-info-circle me-1"></i>Bitte danach die Live Game Seite neu laden!
-                                </small>
-                                <div class="d-grid">
-                                    <button type="submit" class="btn btn-success">
-                                        <i class="fas fa-save me-2"></i>Speichern
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Feedback Management -->
-                <div class="col-lg-6">
-                    <div class="card border border-secondary shadow-sm">
+                    <!-- Feedback Management -->
+                    <div class="card border border-secondary shadow-sm mt-4">
                         <div class="card-header bg-info text-white">
                             <h5 class="mb-0"><i class="fas fa-comment-dots me-2"></i>Feedback System</h5>
                         </div>
@@ -414,6 +428,90 @@
                         </div>
                     </div>
                 </div>
+
+                <div class="col-lg-6">
+                    <!-- Advertising Management -->
+                    <div class="card border border-secondary shadow-sm">
+                        <div class="card-header text-white" style="background-color: #6f42c1;">
+                            <h5 class="mb-0"><i class="fas fa-images me-2"></i>Werbung</h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="d-grid">
+                                <a href="/mainSettings/ads" class="btn btn-outline-secondary" style="color: #6f42c1; border-color: #6f42c1;">
+                                    <i class="fas fa-images me-2"></i>Werbung verwalten
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Beer Ranking Settings -->
+                    <div class="card border border-secondary shadow-sm mt-4">
+                        <div class="card-header bg-warning text-dark">
+                            <h5 class="mb-0"><i class="fas fa-beer me-2"></i>Bier-Ranking</h5>
+                        </div>
+                        <div class="card-body">
+                            <form action="/mainSettings/beerRankingSettings" method="POST" autocomplete="off">
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="beerRankingEnabled" name="beerRankingEnabled" {{#if mainSettings.beerRankingOptions.enabled}}checked{{/if}}>
+                                    <label class="form-check-label" for="beerRankingEnabled">
+                                        <i class="fas fa-toggle-on me-2"></i>Bier-Ranking aktivieren
+                                    </label>
+                                </div>
+                                <div class="form-check form-switch mb-3">
+                                    <input class="form-check-input" type="checkbox" id="beerRankingFrozen" name="beerRankingFrozen" {{#if mainSettings.beerRankingOptions.frozen}}checked{{/if}} {{#unless mainSettings.beerRankingOptions.enabled}}disabled{{/unless}}>
+                                    <label class="form-check-label" for="beerRankingFrozen">
+                                        <i class="fas fa-snowflake me-2"></i>Ranking einfrieren (geblurt, keine Daten werden gesendet)
+                                    </label>
+                                </div>
+                                <small class="text-muted mb-3 d-block">
+                                    <i class="fas fa-info-circle me-1"></i>Die Statistik läuft im Hintergrund weiter. Deaktiviert blendet das Ranking auch in MyTeam und im Kassier-Menü aus.
+                                </small>
+                                <div class="d-grid">
+                                    <button type="submit" class="btn btn-warning">
+                                        <i class="fas fa-save me-2"></i>Speichern
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    <script>
+                        (function () {
+                            var enabled = document.getElementById('beerRankingEnabled');
+                            var frozen = document.getElementById('beerRankingFrozen');
+                            var myTeamBeer = document.getElementById('showBeerRanking');
+                            enabled.addEventListener('change', function () {
+                                frozen.disabled = !enabled.checked;
+                                if (!enabled.checked) frozen.checked = false;
+                                if (myTeamBeer) myTeamBeer.disabled = !enabled.checked;
+                            });
+                        })();
+                    </script>
+
+                    <!-- Live Game Page Settings -->
+                    <div class="card border border-secondary shadow-sm mt-4">
+                        <div class="card-header bg-success text-white">
+                            <h5 class="mb-0"><i class="fas fa-tv me-2"></i>Live Game Seite</h5>
+                        </div>
+                        <div class="card-body">
+                            <form action="/mainSettings/liveGamePageSettings" method="POST" autocomplete="off">
+                                <div class="form-check form-switch mb-3">
+                                    <input class="form-check-input" type="checkbox" id="showTeamLogos" name="showTeamLogos" {{#if mainSettings.liveGamePageOptions.showTeamLogos}}checked{{/if}}>
+                                    <label class="form-check-label" for="showTeamLogos">
+                                        <i class="fas fa-shield-alt me-2"></i>Team-Logos anzeigen
+                                    </label>
+                                </div>
+                                <small class="text-muted mb-3 d-block">
+                                    <i class="fas fa-info-circle me-1"></i>Bitte danach die Live Game Seite neu laden!
+                                </small>
+                                <div class="d-grid">
+                                    <button type="submit" class="btn btn-success">
+                                        <i class="fas fa-save me-2"></i>Speichern
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -432,7 +530,7 @@
                                     <i class="fas fa-user-plus me-2"></i>Neuen Benutzer registrieren
                                 </a>
                                 <a href="user/list" class="btn btn-outline-secondary">
-                                    <i class="fas fa-list me-2"></i>Benutzer auflisten
+                                    <i class="fas fa-list me-2"></i>Benutzer auflisten und verwalten
                                 </a>
                                 <a data-post href="user/deleteAdmin" class="btn btn-outline-danger">
                                     <i class="fas fa-user-times me-2"></i>Admin-Benutzer löschen
@@ -480,6 +578,12 @@
                                         <i class="fas fa-certificate me-1"></i>Urkunden-Download erlauben
                                     </label>
                                 </div>
+                                <div class="form-check form-switch mb-3">
+                                    <input class="form-check-input" type="checkbox" id="showBeerRanking" name="showBeerRanking" {{#if mainSettings.myTeamPageOptions.showBeerRanking}}checked{{/if}} {{#unless mainSettings.beerRankingOptions.enabled}}disabled{{/unless}}>
+                                    <label class="form-check-label" for="showBeerRanking">
+                                        <i class="fas fa-beer me-1"></i>Bier-Ranking in MyTeam anzeigen{{#unless mainSettings.beerRankingOptions.enabled}} <small class="text-muted">(Bier-Ranking deaktiviert)</small>{{/unless}}
+                                    </label>
+                                </div>
                                 <div class="d-grid mb-3">
                                     <button type="submit" class="btn btn-primary">
                                         <i class="fas fa-save me-2"></i>MyTeam-Einstellungen speichern
@@ -503,6 +607,64 @@
                             <small class="text-muted mt-2 d-block">
                                 <i class="fas fa-exclamation-triangle me-1"></i>Löscht alle Team-Bilder und Logos, die nicht mit einem Team verknüpft sind.
                             </small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sounds Tab -->
+        <div class="tab-pane fade" id="sounds-tab-pane" role="tabpanel" aria-labelledby="sounds-tab" tabindex="0">
+            <div class="card border border-secondary shadow-sm">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="fas fa-volume-up me-2"></i>Sounds für das Live-Game</h5>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">Nur MP3-Dateien (max. 10 MB). Ist kein Sound hochgeladen, wird der Standard-Horn-Sound abgespielt.</p>
+                    <div class="row g-3">
+                        <div class="col-lg-6">
+                            <div class="border rounded p-3 h-100">
+                                <div class="d-flex justify-content-between"><h6>Spielstart <small class="text-muted">(startsound.mp3)</small></h6><div class="form-check form-switch"><input class="form-check-input sound-toggle" type="checkbox" data-type="start" {{#if mainSettings.soundOptions.start}}checked{{/if}}><label class="form-check-label">Aktiv</label></div></div>
+                                <div data-sound="start" data-when="exists" class="d-none mb-2"><span class="badge bg-success">Hochgeladen</span> <a class="btn btn-sm btn-outline-secondary" href="/mainSettings/sounds/download/start"><i class="fas fa-download me-1"></i>Herunterladen</a></div>
+                                <div data-sound="start" data-when="missing" class="mb-2"><span class="badge bg-secondary">Standard (Horn)</span></div>
+                                <form action="/mainSettings/sounds/upload/start" method="POST" enctype="multipart/form-data" class="d-flex gap-2">
+                                    <input type="file" name="soundFile" accept=".mp3,audio/mpeg" class="form-control form-control-sm" required>
+                                    <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-upload me-1"></i>Hochladen</button>
+                                </form>
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="border rounded p-3 h-100">
+                                <div class="d-flex justify-content-between"><h6>Spiel pausieren <small class="text-muted">(pausesound.mp3)</small></h6><div class="form-check form-switch"><input class="form-check-input sound-toggle" type="checkbox" data-type="pause" {{#if mainSettings.soundOptions.pause}}checked{{/if}}><label class="form-check-label">Aktiv</label></div></div>
+                                <div data-sound="pause" data-when="exists" class="d-none mb-2"><span class="badge bg-success">Hochgeladen</span> <a class="btn btn-sm btn-outline-secondary" href="/mainSettings/sounds/download/pause"><i class="fas fa-download me-1"></i>Herunterladen</a></div>
+                                <div data-sound="pause" data-when="missing" class="mb-2"><span class="badge bg-secondary">Standard (Horn)</span></div>
+                                <form action="/mainSettings/sounds/upload/pause" method="POST" enctype="multipart/form-data" class="d-flex gap-2">
+                                    <input type="file" name="soundFile" accept=".mp3,audio/mpeg" class="form-control form-control-sm" required>
+                                    <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-upload me-1"></i>Hochladen</button>
+                                </form>
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="border rounded p-3 h-100">
+                                <div class="d-flex justify-content-between"><h6>Spiel weiter <small class="text-muted">(resumesound.mp3)</small></h6><div class="form-check form-switch"><input class="form-check-input sound-toggle" type="checkbox" data-type="resume" {{#if mainSettings.soundOptions.resume}}checked{{/if}}><label class="form-check-label">Aktiv</label></div></div>
+                                <div data-sound="resume" data-when="exists" class="d-none mb-2"><span class="badge bg-success">Hochgeladen</span> <a class="btn btn-sm btn-outline-secondary" href="/mainSettings/sounds/download/resume"><i class="fas fa-download me-1"></i>Herunterladen</a></div>
+                                <div data-sound="resume" data-when="missing" class="mb-2"><span class="badge bg-secondary">Standard (Horn)</span></div>
+                                <form action="/mainSettings/sounds/upload/resume" method="POST" enctype="multipart/form-data" class="d-flex gap-2">
+                                    <input type="file" name="soundFile" accept=".mp3,audio/mpeg" class="form-control form-control-sm" required>
+                                    <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-upload me-1"></i>Hochladen</button>
+                                </form>
+                            </div>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="border rounded p-3 h-100">
+                                <div class="d-flex justify-content-between"><h6>Spielende <small class="text-muted">(endsound.mp3)</small></h6><div class="form-check form-switch"><input class="form-check-input sound-toggle" type="checkbox" data-type="end" {{#if mainSettings.soundOptions.end}}checked{{/if}}><label class="form-check-label">Aktiv</label></div></div>
+                                <div data-sound="end" data-when="exists" class="d-none mb-2"><span class="badge bg-success">Hochgeladen</span> <a class="btn btn-sm btn-outline-secondary" href="/mainSettings/sounds/download/end"><i class="fas fa-download me-1"></i>Herunterladen</a></div>
+                                <div data-sound="end" data-when="missing" class="mb-2"><span class="badge bg-secondary">Standard (Horn)</span></div>
+                                <form action="/mainSettings/sounds/upload/end" method="POST" enctype="multipart/form-data" class="d-flex gap-2">
+                                    <input type="file" name="soundFile" accept=".mp3,audio/mpeg" class="form-control form-control-sm" required>
+                                    <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-upload me-1"></i>Hochladen</button>
+                                </form>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -645,5 +807,26 @@
         const dateFormatted = date.replace(/-/g, '.').replace(/_/g, ':');
         return confirm(`Bist du sicher, dass du das Backup vom ${dateFormatted} von ${time} wiederherstellen möchtest?\n\n` +
             `!! Das überschreibt die aktuelle DB in Mongo: ${dbName} mit den Daten aus dem Bakup!!!`);
+    }
+
+    // Sounds tab: show which sounds are uploaded, open tab via #sounds
+    fetch('/mainSettings/sounds/status').then(r => r.json()).then(status => {
+        Object.entries(status).forEach(([type, exists]) => {
+            document.querySelectorAll(`[data-sound="${type}"]`).forEach(el => {
+                el.classList.toggle('d-none', el.dataset.when === 'exists' ? !exists : exists);
+            });
+        });
+    });
+    document.querySelectorAll('.sound-toggle').forEach(box => {
+        box.addEventListener('change', () => {
+            fetch('/mainSettings/sounds/toggle/' + box.dataset.type, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled: box.checked })
+            }).then(r => { if (!r.ok) { alert('Fehler beim Speichern'); box.checked = !box.checked; } });
+        });
+    });
+    if (location.hash === '#sounds') {
+        bootstrap.Tab.getOrCreateInstance(document.getElementById('sounds-tab')).show();
     }
 </script>

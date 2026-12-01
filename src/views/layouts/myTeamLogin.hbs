@@ -1,4 +1,4 @@
-<div class="container">
+<div class="container mb-5 pb-5">
     <div class="row justify-content-center">
         <div class="col-md-6">
             <div class="card">
@@ -46,6 +46,12 @@
                         </div>
                     </form>
                     
+                    {{#if isAdmin}}
+                    <div class="d-grid gap-2 mt-3">
+                        <a href="/myteam/logos" class="btn btn-info">Teamlogos verwalten</a>
+                    </div>
+                    {{/if}}
+
                     <div class="text-center mt-3">
                         {{#if isAdmin}}
                         <small class="text-muted">

@@ -14,7 +14,8 @@ COPY . .
 
 # Verzeichnisse, in die die App schreibt (in compose.yaml als Volumes eingehängt)
 RUN mkdir -p backup public/teamlogos public/teampictures public/certificates public/presentations \
-    && chown -R node:node backup public
+       public/images/carousel src/static/sounds \
+    && chown -R node:node backup public src/static/sounds
 
 USER node
 EXPOSE 3000 2053

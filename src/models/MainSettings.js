@@ -53,6 +53,10 @@ var MainSettingsSchema = new mongoose.Schema({
         showRankingTable: {
             type: Boolean,
             default: false
+        },
+        showLiveGame: {
+            type: Boolean,
+            default: false
         }
     },
     liveGamePageOptions: {
@@ -61,10 +65,26 @@ var MainSettingsSchema = new mongoose.Schema({
             default: false
         }
     },
+    soundOptions: {
+        start: { type: Boolean, default: true },
+        pause: { type: Boolean, default: true },
+        resume: { type: Boolean, default: true },
+        end: { type: Boolean, default: true }
+    },
     feedbackOptions: {
         enableFeedback: {
             type: Boolean,
             default: true
+        }
+    },
+    beerRankingOptions: {
+        enabled: {
+            type: Boolean,
+            default: true
+        },
+        frozen: {
+            type: Boolean,
+            default: false
         }
     },
     myTeamPageOptions: {
@@ -85,6 +105,10 @@ var MainSettingsSchema = new mongoose.Schema({
             default: false
         },
         allowCertificateDownload: {
+            type: Boolean,
+            default: false
+        },
+        showBeerRanking: {
             type: Boolean,
             default: false
         }

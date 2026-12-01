@@ -1,4 +1,6 @@
 const bodyparser = require('body-parser');
+const { TOURNAMENT_TZ, formatLocalInput } = require('./src/services/timezone');
+const { formatPenaltyResult } = require('./src/services/penaltyShootout');
 const path = require('path');
 const https = require('https');
 const http = require('http');
@@ -24,6 +26,7 @@ const CertificateController = require("./src/controllers/CertificateController")
 const FeedbackController = require("./src/controllers/FeedbackController");
 const MyTeamController = require("./src/controllers/MyTeamController");
 const CashierController = require("./src/controllers/CashierController").router;
+const DecisionController = require("./src/controllers/DecisionController").router;
 
 const socketConfig = updateSocketConfig(process.argv.slice(2));
 
@@ -43,14 +46,24 @@ app.engine('hbs', exphbs.engine({
   extname: 'hbs',
   layoutsDir: __dirname + '/src/views/layouts/',
   helpers: {
+    formatPenaltyResult,
     formatTime: function (time) {
-      const formattedTime = new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const formattedTime = new Date(time).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: TOURNAMENT_TZ });
       return formattedTime;
     },
+    formatExtraTime: function (seconds) {
+      const totalSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
+      if (totalSeconds === 0) return '';
+
+      const minutes = Math.floor(totalSeconds / 60);
+      const remainingSeconds = totalSeconds % 60;
+      const parts = [];
+      if (minutes > 0) parts.push(`${minutes} min`);
+      if (remainingSeconds > 0) parts.push(`${remainingSeconds}s`);
+      return ` +${parts.join(' ')}`;
+    },
     formatDateTime: function (time) {
-      time.setHours(time.getHours() + 1);
-      const formattedTime = new Date(time).toISOString().slice(0, 16);
-      return formattedTime;
+      return formatLocalInput(time);
     },
     eq: function (v1, v2) {
       return v1 && v1.equals && v1.equals(v2);
@@ -180,7 +193,7 @@ app.engine('hbs', exphbs.engine({
 
 app.set('view engine', 'hbs');
 app.use(express.static(__dirname + '/public'))
-app.use(express.static(path.join(__dirname, 'src/public')));
+app.use(express.static(path.join(__dirname, 'src/static')));
 
 app.use(require('./src/middleware/sameOrigin').sameOrigin);
 
@@ -215,6 +228,7 @@ app.use(async (req, res, next) => {
     now - mainSettingsCacheLastFetch < MAIN_SETTINGS_CACHE_TTL_MS
   ) {
     res.locals.myTeamEnabled = mainSettingsCache.myTeamEnabled;
+    res.locals.beerRankingEnabled = mainSettingsCache.beerRankingEnabled;
     return next();
   }
   
@@ -222,25 +236,33 @@ app.use(async (req, res, next) => {
     const MainSettings = mongoose.model('MainSettings');
     const mainSettings = await MainSettings.findOne(
       {},
-      { 'myTeamPageOptions.myTeamEnabled': 1 }
+      { 'myTeamPageOptions.myTeamEnabled': 1, 'beerRankingOptions.enabled': 1 }
     );
     const myTeamEnabled =
       (mainSettings &&
         mainSettings.myTeamPageOptions &&
         mainSettings.myTeamPageOptions.myTeamEnabled) ||
       false;
+    const beerRankingEnabled =
+      !mainSettings ||
+      !mainSettings.beerRankingOptions ||
+      mainSettings.beerRankingOptions.enabled !== false;
     
     // Update cache
-    mainSettingsCache = { myTeamEnabled };
+    mainSettingsCache = { myTeamEnabled, beerRankingEnabled };
     mainSettingsCacheLoaded = true;
     mainSettingsCacheLastFetch = now;
     res.locals.myTeamEnabled = myTeamEnabled;
+    res.locals.beerRankingEnabled = beerRankingEnabled;
   } catch (err) {
     console.log('Error loading MainSettings for navigation:', err);
     // On error, fall back to cached value if available, otherwise false.
     res.locals.myTeamEnabled = mainSettingsCacheLoaded
       ? mainSettingsCache.myTeamEnabled
       : false;
+    res.locals.beerRankingEnabled = mainSettingsCacheLoaded
+      ? mainSettingsCache.beerRankingEnabled
+      : true;
   }
   next();
 });
@@ -250,6 +272,7 @@ app.use("/team", TeamController);
 app.use("/schedule", ScheduleController);
 app.use("/mainSettings", MainSettingController);
 app.use("/game", GameController);
+app.use("/decisions", DecisionController);
 app.use("/scorer", ScorerController);
 app.use("/player", PlayerController);
 app.use("/certificate", CertificateController);
@@ -300,5 +323,3 @@ checkForMainSettings();
 checkForUsers();
 
 console.log('Tournament Planner is running...');
-
-

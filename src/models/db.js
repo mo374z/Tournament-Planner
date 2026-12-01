@@ -53,12 +53,15 @@ connectToMongo();
 
 require('./Team');
 require('./Game');
+require('./Decision');
 require('./MainSettings');
 require('./GeneralCounters');
 require('./Player');
 require('./User');
 require('./Feedback');
 require('./ProductSales');
+require('./ProductSaleLog');
+require('./Product');
 
 
 async function createDb(dbName) {   // Create a new database for the tournament
@@ -156,6 +159,21 @@ function checkPath(pathList) {
 
 checkPath([backupPathArchive, backupPathJSON]);
 
+// Findet mongodump/mongorestore auch dann, wenn die MongoDB Tools nicht im PATH sind
+function findMongoTool(name) {
+  if (process.platform !== 'win32') return name;
+  const roots = [process.env.MONGO_TOOLS_PATH, 'C:\\Program Files\\MongoDB\\Tools'].filter(Boolean);
+  for (const root of roots) {
+    const candidates = [path.join(root, `${name}.exe`), path.join(root, 'bin', `${name}.exe`)];
+    if (fs.existsSync(root)) {
+      fs.readdirSync(root).forEach((v) => candidates.push(path.join(root, v, 'bin', `${name}.exe`)));
+    }
+    const found = candidates.find((c) => fs.existsSync(c));
+    if (found) return found;   // execFile braucht den Pfad ohne Anführungszeichen
+  }
+  return name;
+}
+
 
 // Backup erstellen
 function backupDb(dbName, backupPathArchive, backupPathJSON, withJSON = false) {
@@ -170,7 +188,7 @@ function backupDb(dbName, backupPathArchive, backupPathJSON, withJSON = false) {
   return new Promise((resolve, reject) => {
       // Archiv-Backup erstellen
       // execFile mit Argumentliste statt Shell-String: Namen können keine Befehle einschleusen
-      execFile('mongodump', [`--uri=${backupURI}`, `--archive=${backupFile}`, '--gzip'], (error, stdout, stderr) => {
+      execFile(findMongoTool('mongodump'), [`--uri=${backupURI}`, `--archive=${backupFile}`, '--gzip'], (error, stdout, stderr) => {
           if (error) {
               return reject(`Fehler beim Erstellen des Backups: ${stderr}`);
           }
@@ -180,7 +198,7 @@ function backupDb(dbName, backupPathArchive, backupPathJSON, withJSON = false) {
               return resolve(backupFile);
           }
           // JSON-Backup erstellen
-          execFile('mongodump', [`--uri=${backupURI}`, `--out=${backupPathJSON}`], (jsonError, jsonStdout, jsonStderr) => {
+          execFile(findMongoTool('mongodump'), [`--uri=${backupURI}`, `--out=${backupPathJSON}`], (jsonError, jsonStdout, jsonStderr) => {
               if (jsonError) {
                   return reject(`Fehler beim Erstellen des JSON-Backups: ${jsonStderr}`);
               }
@@ -204,7 +222,7 @@ function restoreDb(backupFile) {
 
       console.log(`Restore-Befehl: mongorestore ${args.join(' ')}`);
 
-      execFile('mongorestore', args, (error, stdout, stderr) => {
+      execFile(findMongoTool('mongorestore'), args, (error, stdout, stderr) => {
           if (error) {
               return reject(`Fehler beim Wiederherstellen des Backups: ${stderr}`);
           }
@@ -245,5 +263,4 @@ module.exports = {
   backupPathJSON,
   initialAdminPassword,
 };
-
 

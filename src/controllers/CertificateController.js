@@ -9,8 +9,11 @@ const puppeteer = require('puppeteer');
 const Automizer = require('pptx-automizer').default;
 const { modify } = require('pptx-automizer');
 const { ModifyShapeHelper } = require('pptx-automizer');
-const sizeOf = require('image-size');
-const archiver = require('archiver');
+const { imageSize } = require('image-size');
+const { ZipArchive } = require('archiver');
+const { PDFDocument } = require('pdf-lib');
+const multer = require('multer');
+const { getSlideSize, loadSponsorImages, layoutSponsorImages, addSponsorSlides } = require('../services/presentationSponsors');
 
 commonMiddleware(router, ['admin']);
 
@@ -39,7 +42,24 @@ async function generateCertificatePdf(team, outputPath) {
     htmlContent = htmlContent.replace(/src="skyline\.png"/g, `src="${imageToBase64(path.join(templatesDir, 'skyline.png'))}"`);
     htmlContent = htmlContent.replace(/{{TEAM_NAME}}/g, team.name || '');
     htmlContent = htmlContent.replace(/{{RANK}}/g, (team.finalPlacement || '').toString());
-    htmlContent = htmlContent.replace(/{{IMAGE_URL}}/g, team.imagePath ? imageToBase64(path.join(publicDir, team.imagePath)) : '');
+    const goals = Array.isArray(team.goals) ? team.goals : [];
+    const drinks = team.drinksCount || {};
+    const drinkStat = [
+        drinks.weizen ? `Weizen: ${drinks.weizen}` : '',
+        drinks.pils ? `Pils: ${drinks.pils}` : ''
+    ].filter(Boolean).join(' | ');
+    const stats = [
+        team.group ? `Gruppe ${team.group}` : '',
+        team.gamesPlayed ? `Spiele: ${team.gamesPlayed}` : '',
+        (team.gamesWon || team.gamesLost) ? `Siege: ${team.gamesWon || 0} / Niederlagen: ${team.gamesLost || 0}` : '',
+        (goals[0] || goals[1]) ? `Geschossen: ${goals[0] || 0} / ${goals[1] || 0} Kassiert` : '',
+        team.sektWon ? `Sekt erhalten: ${team.sektWon}` : '',
+        drinkStat
+    ];
+    for (let i = 1; i <= 6; i++) {
+        htmlContent = htmlContent.replace(`{{STAT_${i}}}`, stats[i - 1]);
+    }
+    htmlContent = htmlContent.replace(/{{IMAGE_URL}}/g, () => team.imageDataUrl || (team.imagePath ? imageToBase64(path.join(publicDir, team.imagePath)) : ''));
 
     const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
     try {
@@ -93,7 +113,7 @@ router.post('/generateAllCertificates', async (req, res) => {
         res.setHeader('Content-Type', 'application/zip');
         res.setHeader('Content-Disposition', `attachment; filename="${zipFileName}"`);
 
-        const archive = archiver('zip', { zlib: { level: 9 } });
+        const archive = new ZipArchive({ zlib: { level: 9 } });
         archive.on('error', (err) => { throw err; });
         archive.pipe(res);
 
@@ -112,14 +132,96 @@ router.post('/generateAllCertificates', async (req, res) => {
     }
 });
 
+const imageUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 15 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => cb(null, /^image\/(png|jpe?g|gif|webp)$/.test(file.mimetype))
+});
+
+router.post('/generateManualCertificate', imageUpload.single('image'), async (req, res) => {
+    let pdfPath;
+    try {
+        const b = req.body;
+        const num = (v) => (v === undefined || v === '' ? undefined : Number(v));
+        const team = {
+            name: (b.name || '').trim(),
+            finalPlacement: b.rank ? String(b.rank).trim() : '',
+            group: (b.group || '').trim(),
+            gamesPlayed: num(b.gamesPlayed),
+            gamesWon: num(b.gamesWon),
+            gamesLost: num(b.gamesLost),
+            goals: [num(b.goalsFor) || 0, num(b.goalsAgainst) || 0],
+            sektWon: num(b.sektWon),
+            drinksCount: { weizen: num(b.weizen) || 0, pils: num(b.pils) || 0 }
+        };
+        if (!team.name) return res.status(400).send('Teamname fehlt');
+        if (req.file) team.imageDataUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+
+        const tempDir = path.join(__dirname, '../../public/certificates/temp');
+        if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+        pdfPath = path.join(tempDir, `manual_${Date.now()}.pdf`);
+        await generateCertificatePdf(team, pdfPath);
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', 'inline; filename="Urkunde.pdf"');
+        res.sendFile(pdfPath, () => fs.existsSync(pdfPath) && fs.unlinkSync(pdfPath));
+    } catch (err) {
+        console.error('Error generating manual certificate:', err);
+        if (pdfPath && fs.existsSync(pdfPath)) fs.unlinkSync(pdfPath);
+        res.status(500).send('Error generating manual certificate: ' + err.message);
+    }
+});
+
+router.post('/generateAllCertificatesPdf', async (req, res) => {
+    const tempFiles = [];
+    try {
+        const teams = await Team.find({ finalPlacement: { $ne: null } }).sort({ finalPlacement: 1 }).exec();
+        if (!teams || teams.length === 0) return res.status(404).send('Keine Teams mit Platzierung gefunden');
+
+        const tempDir = path.join(__dirname, '../../public/certificates/temp');
+        if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+
+        const merged = await PDFDocument.create();
+        for (const team of teams) {
+            const pdfPath = path.join(tempDir, `merge_${team._id}_${Date.now()}.pdf`);
+            tempFiles.push(pdfPath);
+            await generateCertificatePdf(team, pdfPath);
+            const doc = await PDFDocument.load(fs.readFileSync(pdfPath));
+            const pages = await merged.copyPages(doc, doc.getPageIndices());
+            pages.forEach(p => merged.addPage(p));
+        }
+
+        const bytes = await merged.save();
+        const fileName = `Urkunden_${new Date().toISOString().replace(/:/g, '-').split('.')[0]}.pdf`;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        res.send(Buffer.from(bytes));
+    } catch (err) {
+        console.error('Fehler beim Generieren der Sammel-PDF:', err);
+        res.status(500).send('Fehler beim Generieren der Sammel-PDF: ' + err.message);
+    } finally {
+        tempFiles.forEach(f => fs.existsSync(f) && fs.unlinkSync(f));
+    }
+});
+
 router.post('/generatePresentation', async (req, res) => {
     try {
-        const teams = await Team.find().exec();
+        let teams = await Team.find().exec();
         teams.sort((a, b) => {
             if (a.finalPlacement === null) return 1;
             if (b.finalPlacement === null) return -1;
             return a.finalPlacement - b.finalPlacement;
         });
+
+        if (req.body.teamOrder !== undefined) {
+            const order = Array.isArray(req.body.teamOrder) ? req.body.teamOrder : [req.body.teamOrder];
+            const teamsById = new Map(teams.map(team => [String(team._id), team]));
+            if (order.length !== teams.length || new Set(order).size !== teams.length ||
+                order.some(id => typeof id !== 'string' || !teamsById.has(id))) {
+                return res.status(400).send('Die Mannschaftsliste hat sich geändert oder die Reihenfolge ist ungültig. Bitte die Seite neu laden und erneut versuchen.');
+            }
+            teams = order.map(id => teamsById.get(id));
+        }
 
         const templatePath = path.join(__dirname, '../../public/templates/template.pptx');
         const outputDir = path.join(__dirname, '../../public/presentations');
@@ -127,6 +229,9 @@ router.post('/generatePresentation', async (req, res) => {
 
         if (!fs.existsSync(templatePath)) throw new Error('Template not found: template.pptx');
         if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
+
+        const sponsors = await loadSponsorImages(path.join(__dirname, '../../public/images/carousel'));
+        const sponsorPages = layoutSponsorImages(sponsors, getSlideSize(templatePath));
 
         const automizer = new Automizer({
             templateDir: path.join(__dirname, '../../public/templates'),
@@ -140,6 +245,8 @@ router.post('/generatePresentation', async (req, res) => {
         let pres = automizer.loadRoot('template.pptx', 'presentation').load('template.pptx', 'slide');
         const teamTemplateSlideNr = 4;
 
+        addSponsorSlides(pres, sponsorPages, teams.length);
+
         for (const team of teams) {
             pres = pres.addSlide('slide', teamTemplateSlideNr, async (slide) => {
                 slide.useSlideLayout();
@@ -150,7 +257,7 @@ router.post('/generatePresentation', async (req, res) => {
                 if (!fs.existsSync(imagePath)) throw new Error(`Image not found: ${imagePath}`);
                 
                 pres.loadMedia(path.basename(imagePath));
-                const dimensions = sizeOf(imagePath);
+                const dimensions = imageSize(fs.readFileSync(imagePath));
                 const placeholder = await slide.getElement('{image}');
                 const newHeight = placeholder.position.cy;
                 const newWidth = newHeight * (dimensions.width / dimensions.height);
