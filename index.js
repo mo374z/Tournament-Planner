@@ -229,6 +229,7 @@ app.use(async (req, res, next) => {
   ) {
     res.locals.myTeamEnabled = mainSettingsCache.myTeamEnabled;
     res.locals.beerRankingEnabled = mainSettingsCache.beerRankingEnabled;
+    res.locals.showAnniversaryLogo = mainSettingsCache.showAnniversaryLogo;
     return next();
   }
   
@@ -236,7 +237,7 @@ app.use(async (req, res, next) => {
     const MainSettings = mongoose.model('MainSettings');
     const mainSettings = await MainSettings.findOne(
       {},
-      { 'myTeamPageOptions.myTeamEnabled': 1, 'beerRankingOptions.enabled': 1 }
+      { 'myTeamPageOptions.myTeamEnabled': 1, 'beerRankingOptions.enabled': 1, 'publicPageOptions.showAnniversaryLogo': 1 }
     );
     const myTeamEnabled =
       (mainSettings &&
@@ -247,13 +248,16 @@ app.use(async (req, res, next) => {
       !mainSettings ||
       !mainSettings.beerRankingOptions ||
       mainSettings.beerRankingOptions.enabled !== false;
+    const showAnniversaryLogo = !!(mainSettings && mainSettings.publicPageOptions &&
+      mainSettings.publicPageOptions.showAnniversaryLogo);
     
     // Update cache
-    mainSettingsCache = { myTeamEnabled, beerRankingEnabled };
+    mainSettingsCache = { myTeamEnabled, beerRankingEnabled, showAnniversaryLogo };
     mainSettingsCacheLoaded = true;
     mainSettingsCacheLastFetch = now;
     res.locals.myTeamEnabled = myTeamEnabled;
     res.locals.beerRankingEnabled = beerRankingEnabled;
+    res.locals.showAnniversaryLogo = showAnniversaryLogo;
   } catch (err) {
     console.log('Error loading MainSettings for navigation:', err);
     // On error, fall back to cached value if available, otherwise false.
@@ -263,6 +267,9 @@ app.use(async (req, res, next) => {
     res.locals.beerRankingEnabled = mainSettingsCacheLoaded
       ? mainSettingsCache.beerRankingEnabled
       : true;
+    res.locals.showAnniversaryLogo = mainSettingsCacheLoaded
+      ? mainSettingsCache.showAnniversaryLogo
+      : false;
   }
   next();
 });

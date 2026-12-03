@@ -177,7 +177,13 @@
         
             <img src="/images/LogoSE.png" alt="LogoSE" class="align-middle zoom">
 
-                <span class="align-middle ms-2"><i class="fas fa-trophy"></i> Budeturnier 2027</span>
+                <span class="align-middle ms-2"{{#if showAnniversaryLogo}} style="min-width: 190px; text-align: center;"{{/if}}>
+                    {{#if showAnniversaryLogo}}
+                    <img src="/images/logo_40Jahre.png" alt="40 Jahre Budeturnier" style="display: block; width: 100%; max-width: 190px; height: auto; margin: 0 auto;">
+                    {{else}}
+                    <span><i class="fas fa-trophy"></i> Budeturnier 2027</span>
+                    {{/if}}
+                </span>
             </a>
 
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">

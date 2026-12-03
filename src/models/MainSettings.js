@@ -57,6 +57,10 @@ var MainSettingsSchema = new mongoose.Schema({
         showLiveGame: {
             type: Boolean,
             default: false
+        },
+        showAnniversaryLogo: {
+            type: Boolean,
+            default: false
         }
     },
     liveGamePageOptions: {

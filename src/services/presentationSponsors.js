@@ -85,8 +85,15 @@ function layoutSponsorImages(images, slideSize) {
 }
 
 function addSponsorSlides(presentation, pages, teamCount) {
-    for (const page of pages) {
+    const sponsorPages = pages.length ? pages : [[]];
+    for (const page of sponsorPages) {
         presentation.addSlide('slide', 3, slide => {
+            slide.modify(xml => {
+                for (const shape of Array.from(xml.getElementsByTagName('p:sp'))) {
+                    const text = Array.from(shape.getElementsByTagName('a:t'), node => node.textContent).join('');
+                    if (text.includes('{sponsoren}')) shape.parentNode.removeChild(shape);
+                }
+            });
             slide.generate(generated => {
                 for (const image of page) {
                     const { x, y, w, h, name } = image;
@@ -97,18 +104,16 @@ function addSponsorSlides(presentation, pages, teamCount) {
         });
     }
 
-    if (pages.length) {
-        presentation.modify(xml => {
-            const slides = Array.from(xml.getElementsByTagName('p:sldId'));
-            const originalCount = slides.length - pages.length - teamCount;
-            if (originalCount < 3) throw new Error('Die Präsentationsvorlage enthält keine dritte Folie.');
-            const original = slides[2];
-            for (const slide of slides.slice(originalCount, originalCount + pages.length)) {
-                original.parentNode.insertBefore(slide, original);
-            }
-            original.parentNode.removeChild(original);
-        });
-    }
+    presentation.modify(xml => {
+        const slides = Array.from(xml.getElementsByTagName('p:sldId'));
+        const originalCount = slides.length - sponsorPages.length - teamCount;
+        if (originalCount < 3) throw new Error('Die Präsentationsvorlage enthält keine dritte Folie.');
+        const original = slides[2];
+        for (const slide of slides.slice(originalCount, originalCount + sponsorPages.length)) {
+            original.parentNode.insertBefore(slide, original);
+        }
+        original.parentNode.removeChild(original);
+    });
 }
 
 module.exports = { getSlideSize, loadSponsorImages, layoutSponsorImages, addSponsorSlides };

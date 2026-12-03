@@ -38,6 +38,7 @@ function createDefaultMainSettings() {
             showAdvertisingPosters: true,
             showRankingTable: false,
             showLiveGame: false,
+            showAnniversaryLogo: false,
         },
         liveGamePageOptions: {
             showTeamLogos: true
@@ -217,10 +218,10 @@ router.post('/', async (req, res) => {
 // POST route to handle form submission and update Public Page Settings
 router.post('/publicPageSettings', async (req, res) => {
     try {
-        const { showAdvertisingPosters, showRankingTable, showLiveGame } = req.body;
+        const { showAdvertisingPosters, showRankingTable, showLiveGame, showAnniversaryLogo } = req.body;
 
         // Find the MainSettings document and update its values
-        const mainSettings = await MainSettings.findOne({});
+        let mainSettings = await MainSettings.findOne({});
 
         // If no MainSettings data found, create a new MainSettings with default values
         if (!mainSettings) {
@@ -230,7 +231,8 @@ router.post('/publicPageSettings', async (req, res) => {
         mainSettings.publicPageOptions = {
             showAdvertisingPosters: showAdvertisingPosters === 'on',
             showRankingTable: showRankingTable === 'on',
-            showLiveGame: showLiveGame === 'on'
+            showLiveGame: showLiveGame === 'on',
+            showAnniversaryLogo: showAnniversaryLogo === 'on'
         };
 
         // Save the updated MainSettings

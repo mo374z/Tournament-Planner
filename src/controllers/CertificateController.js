@@ -26,8 +26,11 @@ async function generateCertificatePdf(team, outputPath) {
     const templatePath = path.join(__dirname, '../../public/templates/certificate_template.html');
     if (!fs.existsSync(templatePath)) throw new Error('Template not found: certificate_template.html');
 
-    const imageToBase64 = (imagePath) => {
-        if (!fs.existsSync(imagePath)) return '';
+    const imageToBase64 = (imagePath, required = false) => {
+        if (!fs.existsSync(imagePath)) {
+            if (required) throw new Error(`Image not found: ${imagePath}`);
+            return '';
+        }
         const imageBuffer = fs.readFileSync(imagePath);
         const ext = path.extname(imagePath).toLowerCase();
         const mimeType = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.gif' ? 'image/gif' : ext === '.svg' ? 'image/svg+xml' : 'image/png';
@@ -39,7 +42,8 @@ async function generateCertificatePdf(team, outputPath) {
     const templatesDir = path.join(publicDir, 'templates');
 
     htmlContent = htmlContent.replace(/src="logo\.png"/g, `src="${imageToBase64(path.join(templatesDir, 'logo.png'))}"`);
-    htmlContent = htmlContent.replace(/src="skyline\.png"/g, `src="${imageToBase64(path.join(templatesDir, 'skyline.png'))}"`);
+    htmlContent = htmlContent.replace(/src="logo_40Jahre_dunkel\.png"/g, `src="${imageToBase64(path.join(templatesDir, 'logo_40Jahre_dunkel.png'), true)}"`);
+    htmlContent = htmlContent.replace(/src="skyline\.svg"/g, `src="${imageToBase64(path.join(templatesDir, 'skyline.svg'), true)}"`);
     htmlContent = htmlContent.replace(/{{TEAM_NAME}}/g, team.name || '');
     htmlContent = htmlContent.replace(/{{RANK}}/g, (team.finalPlacement || '').toString());
     const goals = Array.isArray(team.goals) ? team.goals : [];
