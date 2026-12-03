@@ -171,6 +171,7 @@ router.post('/login', async (req, res) => {
         // Save the token in a cookie
         res.cookie('jwt', token, {
             httpOnly: true,
+            secure: req.secure, // hinter Caddy (TRUST_PROXY) bei HTTPS wahr, lokal über HTTP falsch
             sameSite: 'lax',
             maxAge: 54000000, // 15 hours in milliseconds
         });
