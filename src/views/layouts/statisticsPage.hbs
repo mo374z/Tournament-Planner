@@ -264,7 +264,7 @@
                 </div>
             </div>
             <div class="text-center mt-3">
-                <button class="btn btn-danger" onclick="if(confirm('Alle Produktverkäufe löschen? Diese Aktion kann nicht rückgängig gemacht werden!')) { window.location.href='/cashier/reset-products'; }"><i class="fas fa-trash me-2"></i>Produktverkäufe zurücksetzen</button>
+                <button class="btn btn-danger" onclick="if(confirm('Alle Produktverkäufe löschen? Diese Aktion kann nicht rückgängig gemacht werden!')) { postTo('/cashier/reset-products'); }"><i class="fas fa-trash me-2"></i>Produktverkäufe zurücksetzen</button>
             </div>
         </div>
         
@@ -304,7 +304,7 @@
                 </tbody>
             </table>
             <div class="text-center mt-3">
-                <button class="btn btn-danger" onclick="if(confirm('Alle Team-Punktzahlen zurücksetzen? Diese Aktion kann nicht rückgängig gemacht werden!')) { window.location.href='/cashier/reset-rankings'; }"><i class="fas fa-trash me-2"></i>Team-Rankings zurücksetzen</button>
+                <button class="btn btn-danger" onclick="if(confirm('Alle Team-Punktzahlen zurücksetzen? Diese Aktion kann nicht rückgängig gemacht werden!')) { postTo('/cashier/reset-rankings'); }"><i class="fas fa-trash me-2"></i>Team-Rankings zurücksetzen</button>
             </div>        </div>        </div>
     </div>
 

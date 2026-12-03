@@ -35,7 +35,27 @@ Welcome to Tournament-Planner - your comprehensive solution for managing the leg
 - Responsive design principles
 - Real-time data synchronization
 
-## 🔧 Installation
+## 🐳 Installation mit Docker (empfohlen)
+
+Voraussetzung: Docker mit Compose-Plugin.
+
+```bash
+./install.sh https://deine-domain.de   # lokal zum Testen: ./install.sh
+```
+
+Das Skript legt beim ersten Lauf eine `.env` mit zufälligem `JWT_SECRET` und `ADMIN_PASSWORD` an,
+baut das App-Image und startet App, MongoDB und Caddy (Reverse-Proxy, holt bei einer
+`https://`-Adresse selbst ein Let's-Encrypt-Zertifikat; dafür müssen die Ports 80 und 443 erreichbar sein).
+Erster Login: `admin` mit dem `ADMIN_PASSWORD` aus `.env`.
+
+- Update: `git pull && ./install.sh`
+- Logs: `docker compose logs -f app`
+- Stoppen: `docker compose down` (Daten bleiben in den Volumes erhalten)
+- Bestehende Daten übernehmen: Backup-Archiv nach `/app/backup/archive` kopieren
+  (`docker compose cp <datei>.gz app:/app/backup/archive/`) und in den Einstellungen wiederherstellen.
+
+## 🔧 Installation ohne Docker
+
 
 ```bash
 npm init
@@ -53,10 +73,12 @@ node index.js [arguments]
 ```
 
 ### Available Arguments:
-- `--port <number>`: Sets the main application port (default: 3000 for HTTP, 443 for HTTPS)
+- `--port <number>`: Sets the main application port (default: 3000 for HTTP, 2443 for HTTPS)
 - `--socket-port <number>`: Sets the WebSocket server port (default: 2053)
 - `--https`: Enables HTTPS mode and uses budescharfeseck.de as hostname (default: HTTP with localhost)
 
 uses MonoDB with Database "TournamentDB" and collections "games" "teams" "mainsettings"
 
-Requires keytokens.js with jwtSecretkey in the same folder as index.js !
+Requires `keytokens.yaml` with `jwtSecretkey: <secret>` in the same folder as index.js (or the environment variable `JWT_SECRET`).
+
+On first start an `admin` user is created; the password is `ADMIN_PASSWORD` if set, otherwise a random one printed once in the log.

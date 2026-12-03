@@ -1,0 +1,19 @@
+# Bei einer https://-Adresse holt und erneuert Caddy das Let's-Encrypt-Zertifikat selbst
+# (Ports 80 und 443 müssen dafür aus dem Internet erreichbar sein).
+{$PUBLIC_URL} {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# Socket.IO läuft in der App auf einem eigenen Port, nach außen aber unter derselben Adresse
+	@socket path /socket.io/*
+	reverse_proxy @socket app:2053
+
+	reverse_proxy app:3000
+}

@@ -81,11 +81,17 @@ const logoStorage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage: storage });
-const uploadLogo = multer({ storage: logoStorage });
+// Nur Bilddateien, max. 10 MB. Kein SVG/HTML: die Dateien werden direkt aus /public ausgeliefert.
+const imageUploadOptions = {
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => cb(null, /\.(png|jpe?g|gif|webp)$/i.test(file.originalname)),
+};
+const upload = multer({ storage: storage, ...imageUploadOptions });
+const uploadLogo = multer({ storage: logoStorage, ...imageUploadOptions });
 
 router.post("/uploadImage", upload.single("teamImage"), async (req, res) => {
   try {
+    if (!req.file) return res.status(400).send("Bitte eine Bilddatei (PNG, JPG, GIF, WebP) bis 10 MB hochladen.");
     const team = await Team.findById(req.body._id).exec();
     if (team) {
       team.imagePath = "/teampictures/" + req.file.filename;
@@ -104,6 +110,7 @@ router.post("/uploadImage", upload.single("teamImage"), async (req, res) => {
 
 router.post("/uploadLogo", uploadLogo.single("teamLogo"), async (req, res) => {
   try {
+    if (!req.file) return res.status(400).send("Bitte eine Bilddatei (PNG, JPG, GIF, WebP) bis 10 MB hochladen.");
     const team = await Team.findById(req.body._id).exec();
     if (team) {
       if (!team.logo) {
@@ -361,12 +368,9 @@ async function createMultipleTeams(req, res, groupMode) {
   }
 }
 
-router.get("/createMultiple", async (req, res) => {
-  await createMultipleTeams(req, res, req.query.groupMode === "none" ? "none" : "groups");
-});
-
 router.post("/createMultiple", async (req, res) => {
-  await createMultipleTeams(req, res, req.body.groupMode === "none" ? "none" : "groups");
+  const groupMode = req.body?.groupMode || req.query.groupMode;
+  await createMultipleTeams(req, res, groupMode === "none" ? "none" : "groups");
 });
 
 router.get("/grouplist", async (req, res) => {
@@ -468,7 +472,7 @@ function getTeamsByGroup() {
 
 
 
-router.get('/clearTeamCounters', authorizeRoles('admin'), async (req, res) => {   //Clear Team Counters only for Admins
+router.post('/clearTeamCounters', authorizeRoles('admin'), async (req, res) => {   //Clear Team Counters only for Admins
   try {
     const teams = await Team.find({}).exec();
     teams.forEach(async team => {
@@ -493,7 +497,7 @@ router.get('/clearTeamCounters', authorizeRoles('admin'), async (req, res) => { 
 });
 
 
-router.get('/delete/:id', authorizeRoles('admin'), async (req, res) => {   //Delete Team only for Admins
+router.post('/delete/:id', authorizeRoles('admin'), async (req, res) => {   //Delete Team only for Admins
   try {
     const team = await Team.findById(req.params.id).exec();
     if (team) {
@@ -509,7 +513,7 @@ router.get('/delete/:id', authorizeRoles('admin'), async (req, res) => {   //Del
   }
 });
 
-router.get("/deleteAll", authorizeRoles('admin'), async (req, res) => {
+router.post("/deleteAll", authorizeRoles('admin'), async (req, res) => {
   try {
     const teams = await Team.find({});
     for (const team of teams) {
@@ -820,6 +824,7 @@ async function getGoalsForTeam(teamId) {
 
 module.exports = {
   TeamController: router,
+  imageUploadOptions,
   getTeamsByGroup,
   getUpcomingGamesForTeam,
   getPastGamesForTeam,

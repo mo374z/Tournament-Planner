@@ -1,0 +1,75 @@
+# Start: ./install.sh [https://deine-domain.de]
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    networks: [db]          # kein veröffentlichter Port, nur die App erreicht die DB
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    init: true              # räumt Chromium-Prozesse der PDF-Erzeugung auf
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/TournamentDB
+      PUBLIC_URL: ${PUBLIC_URL:?fehlt in .env - bitte ./install.sh benutzen}
+      JWT_SECRET: ${JWT_SECRET:?fehlt in .env - bitte ./install.sh benutzen}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?fehlt in .env - bitte ./install.sh benutzen}
+      TZ: Europe/Berlin     # die App rechnet mit lokaler Serverzeit
+      TRUST_PROXY: "1"      # Client-IP von Caddy übernehmen (Login-Rate-Limit)
+    volumes:
+      - teamlogos:/app/public/teamlogos
+      - teampictures:/app/public/teampictures
+      - certificates:/app/public/certificates
+      - presentations:/app/public/presentations
+      - backups:/app/backup
+      # Werbebilder und Spiel-Sounds: ein neues Volume übernimmt beim ersten Start die mitgelieferten Dateien aus dem Image
+      - carousel:/app/public/images/carousel
+      - sounds:/app/src/static/sounds
+    networks: [db, web]
+    depends_on:
+      mongo:
+        condition: service_healthy
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:3000/user/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?fehlt in .env - bitte ./install.sh benutzen}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data    # TLS-Zertifikate
+    networks: [web]
+    depends_on: [app]
+
+volumes:
+  mongo_data:
+  teamlogos:
+  teampictures:
+  certificates:
+  presentations:
+  backups:
+  carousel:
+  sounds:
+  caddy_data:
+
+networks:
+  db:
+    internal: true
+  web:

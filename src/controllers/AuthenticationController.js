@@ -7,7 +7,9 @@ const fs = require('fs');
 
 const User = mongoose.model('User');
 
-const { verifyToken, isAdmin } = require('../middleware/auth');
+const { verifyToken, isAdmin, jwtSecretkey } = require('../middleware/auth');
+const { initialAdminPassword } = require('../models/db');
+const loginLimiter = require('../middleware/loginLimiter');
 
 var router = express.Router();
 
@@ -19,8 +21,6 @@ router.use((req, res, next) => {
     next();
 });
 
-const keytokens = yaml.load(fs.readFileSync(__dirname + '/../../keytokens.yaml', 'utf8'));
-const jwtSecretkey = keytokens.jwtSecretkey;
 
 router.get('/register',verifyToken, isAdmin,  (req, res) => {
     const username = req.username;
@@ -66,7 +66,8 @@ async function checkForUsers() {
 //function to create a the dev user
 async function createDevUser() {
     try {
-            let password = "admin";
+            let password = initialAdminPassword();
+            const plainPassword = password;
             const username = "admin";
             const role = "admin";
 
@@ -84,7 +85,7 @@ async function createDevUser() {
             const newUser = new User({ username, password, role });
             await newUser.save();
 
-            console.log('\x1b[31m%s\x1b[0m', 'Dev User Created - Username: admin, Password: admin - Delete this user after testing');
+            console.log('\x1b[31m%s\x1b[0m', `Admin-Benutzer angelegt - Username: admin, Passwort: ${process.env.ADMIN_PASSWORD ? '(ADMIN_PASSWORD)' : plainPassword}`);
 
             //res.redirect('/user/login');
         } catch (error) {
@@ -95,7 +96,7 @@ async function createDevUser() {
 
 
 // User registration endpoint
-router.post('/register', async (req, res) => {
+router.post('/register', verifyToken, isAdmin, async (req, res) => {
     let { username, password, role } = req.body;
 
     try {
@@ -134,11 +135,18 @@ router.get('/login', (req, res) => {
 router.post('/login', async (req, res) => {
     const { username, password } = req.body;
 
+    const waitSeconds = loginLimiter.blockedFor(req.ip);
+    if (waitSeconds) {
+        res.set('Retry-After', String(waitSeconds));
+        return res.status(429).send(`Zu viele Fehlversuche. Bitte in ${Math.ceil(waitSeconds / 60)} Minuten erneut versuchen.`);
+    }
+
     try {
         // Check if the username exists in the database
         const user = await User.findOne({ username });
 
         if (!user) {
+            loginLimiter.recordFail(req.ip);
             return res.status(401).send('User not found');
         }
 
@@ -146,6 +154,7 @@ router.post('/login', async (req, res) => {
         const validPassword = await bcrypt.compare(password, user.password);
 
         if (!validPassword) {
+            loginLimiter.recordFail(req.ip);
             return res.status(401).send('Invalid password');
         }
 
@@ -162,6 +171,7 @@ router.post('/login', async (req, res) => {
         // Save the token in a cookie
         res.cookie('jwt', token, {
             httpOnly: true,
+            sameSite: 'lax',
             maxAge: 54000000, // 15 hours in milliseconds
         });
 
@@ -186,7 +196,7 @@ router.get('/logout', (req, res) => {
 
 
 // POST route to delete admin user /mainSettings/deleteAdmin
-router.get('/deleteAdmin', verifyToken, isAdmin, async (req, res) => {
+router.post('/deleteAdmin', verifyToken, isAdmin, async (req, res) => {
     try {
         // Find and delete the admin user
         await User.deleteOne({ username: 'admin' });
@@ -239,7 +249,8 @@ router.post('/changePassword', express.json(), verifyToken, isAdmin, async (req,
     }
 });
 
-// Creates the standard users (username = password) if they don't exist yet
+// Creates the standard users if they don't exist yet.
+// Kein "Passwort = Benutzername": jedes Konto bekommt ein Zufallspasswort, das nur hier einmal angezeigt wird.
 router.post('/createDefaultUsers', verifyToken, isAdmin, async (req, res) => {
     try {
         const defaults = [
@@ -247,12 +258,16 @@ router.post('/createDefaultUsers', verifyToken, isAdmin, async (req, res) => {
             { username: 'beamer', role: 'beamer' },
             { username: 'tv', role: 'TV' }
         ];
+        const created = [];
         for (const { username, role } of defaults) {
             if (await User.findOne({ username })) continue;
-            const password = await bcrypt.hash(username, 10);
+            const plainPassword = require('crypto').randomBytes(9).toString('base64url');
+            const password = await bcrypt.hash(plainPassword, 10);
             await new User({ username, password, role }).save();
+            created.push(`${username}: ${plainPassword}`);
         }
-        res.redirect('/user/list');
+        if (created.length === 0) return res.redirect('/user/list');
+        res.send(`<p>Standard-Benutzer angelegt. Die Passwörter werden nur jetzt angezeigt:</p><pre>${created.join('\n')}</pre><a href="/user/list">Zurück zur Benutzerliste</a>`);
     } catch (err) {
         console.error('Fehler beim Erstellen der Standard-Benutzer:', err);
         res.status(500).send('Interner Serverfehler');

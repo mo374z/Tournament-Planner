@@ -539,6 +539,20 @@ Sie können diese jederzeit in Ihren Browser-Einstellungen deaktivieren.
     
     alert(cookieInfo);
 }
+// Aktionen, die Daten ändern, laufen als POST: Links mit data-post und postTo()
+function postTo(url) {
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = url;
+    document.body.appendChild(form);
+    form.submit();
+}
+document.addEventListener('click', (e) => {
+    const link = e.target.closest('a[data-post]');
+    if (!link || e.defaultPrevented) return;   // abgebrochene confirm()-Abfrage
+    e.preventDefault();
+    postTo(link.href);
+});
 </script>
 
 </html>

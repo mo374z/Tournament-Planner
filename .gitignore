@@ -11,3 +11,6 @@
 /public/certificates/*
 /keytokens.yaml
 /mongo_backups/*
+
+# Docker
+.env

@@ -513,7 +513,7 @@ router.get('/statistics', verifyToken, authorizeRoles('admin'), async (req, res)
 });
 
 // GET: Produktverkäufe zurücksetzen
-router.get('/reset-products', verifyToken, authorizeRoles('admin'), async (req, res) => {
+router.post('/reset-products', verifyToken, authorizeRoles('admin'), async (req, res) => {
     try {
         await ProductSales.deleteMany({});
         await ProductSaleLog.deleteMany({});
@@ -528,7 +528,7 @@ router.get('/reset-products', verifyToken, authorizeRoles('admin'), async (req, 
 });
 
 // GET: Team-Rankings zurücksetzen
-router.get('/reset-rankings', verifyToken, authorizeRoles('admin'), async (req, res) => {
+router.post('/reset-rankings', verifyToken, authorizeRoles('admin'), async (req, res) => {
     try {
         await Team.updateMany(
             {},

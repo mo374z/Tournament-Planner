@@ -17,8 +17,8 @@ const { updateFinalRanks } = require("../models/Team");
 
 const socketConfig = updateSocketConfig(process.argv.slice(2));
 
-const socketPort = socketConfig.socketPort;
-const useHttps = socketConfig.protocol === "https";
+const socketPort = socketConfig.listenSocketPort;
+const useHttps = socketConfig.useHttps;
 
 let server;
 if (useHttps) {
@@ -39,9 +39,11 @@ if (useHttps) {
 const cors = require("cors");
 
 //Code part to enable the authentication for all the following routes
+const jwt = require("jsonwebtoken");
 const {
   verifyToken,
   authorizeRoles,
+  jwtSecretkey,
 } = require("../middleware/auth");
 const cookieParser = require("cookie-parser");
 router.use(cookieParser());
@@ -220,7 +222,15 @@ async function timerAvailable(socket) {
 // WebSocket logic
 io.on('connection', (socket) => {
 
-    socket.on('playPauseGame', async () => {
+    // Zuschauer dürfen nur zuhören. Timer und Banner steuert nur, wer das Token
+    // aus der Admin-Seite "playGame" mitbringt.
+    let mayControl = false;
+    try {
+        mayControl = jwt.verify(socket.handshake.auth.token, jwtSecretkey).socketControl === true;
+    } catch (err) { /* kein oder ungültiges Token: nur lesen */ }
+    const control = (event, handler) => socket.on(event, (...args) => { if (mayControl) handler(...args); });
+
+    control('playPauseGame', async () => {
         if (!await timerAvailable(socket)) return;
         if (countdownEnded) return;
         if (isPaused) {
@@ -239,13 +249,13 @@ io.on('connection', (socket) => {
         }
 });
 
-  socket.on("resetGame", async duration => {
+  control("resetGame", async duration => {
     if (!await timerAvailable(socket)) return;
     //duration is in seconds
     resetTimer(duration);
   });
 
-  socket.on("toggleOvertime", async () => {
+  control("toggleOvertime", async () => {
     if (!await timerAvailable(socket)) return;
     // Can only be (de)activated while the regular countdown is still pending
     if (countdownEnded || extraTime.started) return;
@@ -253,7 +263,7 @@ io.on('connection', (socket) => {
     emitExtraState();
   });
 
-  socket.on("endOvertime", async () => {
+  control("endOvertime", async () => {
     if (!await timerAvailable(socket)) return;
     if (!extraTime.started || extraTime.finished) return;
     finishOvertime();
@@ -311,7 +321,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on("updateInfoBanner", message => {
+  control("updateInfoBanner", message => {
     infoBannerMessage = message;
     console.log("Info banner message updated to: ", message);
     io.emit("updateInfoBanner", message);
@@ -437,6 +447,7 @@ router.get("/:id/play", async (req, res) => {
 
     res.render("layouts/playGame", {
       socketConfig: socketConfig,
+      socketToken: jwt.sign({ socketControl: true }, jwtSecretkey, { expiresIn: "15h" }),
       game,
       durationInMillis,
       generalCounters: counters,
@@ -572,7 +583,7 @@ router.post("/:id/updateLivePage", async (req, res) => {
 });
 
 // end a game
-router.get("/:id/endGame", async (req, res) => {
+router.post("/:id/endGame", async (req, res) => {
   try {
     const gameId = req.params.id;
     const game = await Game.findById(gameId).exec();

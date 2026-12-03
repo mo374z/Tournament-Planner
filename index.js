@@ -31,10 +31,12 @@ const DecisionController = require("./src/controllers/DecisionController").route
 const socketConfig = updateSocketConfig(process.argv.slice(2));
 
 const port = socketConfig.port;
-const useHttps = socketConfig.protocol === 'https';
+const useHttps = socketConfig.useHttps;
 
 console.log('Starting server with the following configuration:', socketConfig);
 
+// Hinter dem Reverse Proxy (Docker/Caddy) steht die echte Client-IP in X-Forwarded-For
+if (process.env.TRUST_PROXY) app.set('trust proxy', 1);
 app.use(bodyparser.urlencoded({ extended: false }));
 app.use(bodyparser.json());
 app.set('views', path.join(__dirname, '/src/views/'));
@@ -192,6 +194,8 @@ app.engine('hbs', exphbs.engine({
 app.set('view engine', 'hbs');
 app.use(express.static(__dirname + '/public'))
 app.use(express.static(path.join(__dirname, 'src/static')));
+
+app.use(require('./src/middleware/sameOrigin').sameOrigin);
 
 app.use((req, res, next) => {
   res.locals.path = req.path;

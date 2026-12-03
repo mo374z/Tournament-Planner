@@ -1,0 +1,10 @@
+.git
+node_modules
+.env
+keytokens.yaml
+*.pem
+*.log
+backup
+mongo_backups
+public/certificates
+public/presentations

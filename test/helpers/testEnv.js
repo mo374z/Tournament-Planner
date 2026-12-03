@@ -92,8 +92,8 @@ function loadTemplate(name = "4groups_4teams.yaml") {
 }
 
 function adminCookie(role = "admin") {
-  const keytokens = yaml.load(fs.readFileSync(path.join(ROOT, "keytokens.yaml"), "utf8"));
-  return "jwt=" + jwt.sign({ username: "test", role }, keytokens.jwtSecretkey);
+  // gleiches Secret wie die App (JWT_SECRET oder keytokens.yaml)
+  return "jwt=" + jwt.sign({ username: "test", role }, require(path.join(ROOT, "src", "middleware", "auth")).jwtSecretkey);
 }
 
 // Mounts the real GameController router on a throw-away express app
@@ -116,7 +116,7 @@ async function startGameApp() {
     close: () => new Promise(resolve => server.close(resolve)),
     start: id => call("POST", `/game/start/${id}`),
     score: (id, teamNum, delta) => call("POST", `/game/${id}/change-score/${teamNum}/${delta}`),
-    end: id => call("GET", `/game/${id}/endGame`),
+    end: id => call("POST", `/game/${id}/endGame`),
     autoPlay: limit => call("POST", `/game/autoPlayGames/${limit}`),
     pendingDecisions: async () => (await call("GET", "/decisions/pending")).json(),
     // takes the first option of every pending decision (like autoplay does)

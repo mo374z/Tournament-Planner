@@ -3,8 +3,9 @@ const yaml = require('js-yaml');
 const fs = require('fs');
 const cookieParser = require('cookie-parser');
 
-const keytokens = yaml.load(fs.readFileSync(__dirname + '/../../keytokens.yaml', 'utf8'));
-const jwtSecretkey = keytokens.jwtSecretkey;
+// JWT_SECRET (Docker) hat Vorrang, sonst wie bisher keytokens.yaml
+const jwtSecretkey = process.env.JWT_SECRET
+    || yaml.load(fs.readFileSync(__dirname + '/../../keytokens.yaml', 'utf8')).jwtSecretkey;
 
 function verifyToken(req, res, next) {
     const token = req.cookies.jwt;
@@ -87,4 +88,4 @@ function commonMiddleware(router, roles = []) {
     });
 }
 
-module.exports = { verifyToken, checkLoginStatus, isAdmin, authorizeRoles, commonMiddleware };
+module.exports = { jwtSecretkey, verifyToken, checkLoginStatus, isAdmin, authorizeRoles, commonMiddleware };

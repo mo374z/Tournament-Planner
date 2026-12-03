@@ -548,7 +548,7 @@
 
     <div class="page-actions mb-3">
         <a href="/schedule/list" class="btn btn-outline-secondary">Zurück zum Spielplan</a>
-        <a href="/game/{{ game._id }}/endGame" id="endGameButton" class="btn btn-danger" onclick="return confirm('Willst du wirklich das Spiel ({{ game.opponents.[0] }} vs. {{ game.opponents.[1] }}) beenden?');">Spiel beenden</a>
+        <a data-post href="/game/{{ game._id }}/endGame" id="endGameButton" class="btn btn-danger" onclick="return confirm('Willst du wirklich das Spiel ({{ game.opponents.[0] }} vs. {{ game.opponents.[1] }}) beenden?');">Spiel beenden</a>
     </div>
 
     <section class="game-panel mb-3">
@@ -703,7 +703,7 @@
     }
     disableActiveGameButton('{{ game.status }}');
 
-    const socket = io('{{socketConfig.protocol}}://{{socketConfig.host}}:{{socketConfig.socketPort}}');
+    const socket = io('{{socketConfig.protocol}}://{{socketConfig.host}}:{{socketConfig.socketPort}}', { auth: { token: '{{socketToken}}' } });
 
     socket.on('connect', () => {
         console.log('Socket connected');

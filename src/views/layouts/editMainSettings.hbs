@@ -180,7 +180,7 @@
                                 </div>
                                 <div class="card-body text-center">
                                     <p class="text-muted">Erstellt einen komplett neuen Spielplan</p>
-                                    <a href="/schedule/generate" class="btn btn-success btn-lg" role="button"
+                                    <a data-post href="/schedule/generate" class="btn btn-success btn-lg" role="button"
                                         onclick="return confirm('Bist du sicher, dass du einen neuen Spielplan generieren möchtest? (Davor am besten alle Zähler löschen !)');">
                                         <i class="fas fa-magic me-2"></i>Neuen Spielplan generieren
                                     </a>
@@ -307,7 +307,7 @@
                         </div>
                         <div class="card-body">
                             <div class="d-grid gap-3">
-                                <a href="/mainSettings/backupDB" class="btn btn-success">
+                                <a data-post href="/mainSettings/backupDB" class="btn btn-success">
                                     <i class="fas fa-download me-2"></i>Backup erstellen
                                 </a>
                                 
@@ -532,7 +532,7 @@
                                 <a href="user/list" class="btn btn-outline-secondary">
                                     <i class="fas fa-list me-2"></i>Benutzer auflisten und verwalten
                                 </a>
-                                <a href="user/deleteAdmin" class="btn btn-outline-danger">
+                                <a data-post href="user/deleteAdmin" class="btn btn-outline-danger">
                                     <i class="fas fa-user-times me-2"></i>Admin-Benutzer löschen
                                 </a>
                             </div>
@@ -599,7 +599,7 @@
                             <hr>
                             <h6 class="text-muted mb-2">Team-Dateien verwalten</h6>
                             <div class="d-grid">
-                                <a href="/mainSettings/cleanupTeamFiles" class="btn btn-warning" 
+                                <a data-post href="/mainSettings/cleanupTeamFiles" class="btn btn-warning" 
                                    onclick="return confirm('Sind Sie sicher, dass Sie alle ungenutzten Team-Bilder und Logos löschen möchten?\n\nDies kann nicht rückgängig gemacht werden!')">
                                     <i class="fas fa-trash-alt me-2"></i>Ungenutzte Dateien löschen
                                 </a>
@@ -709,11 +709,11 @@
                             </div>
 
                             <div class="d-grid gap-2">
-                                <a href="mainSettings/resetCounters" class="btn btn-outline-danger"
+                                <a data-post href="mainSettings/resetCounters" class="btn btn-outline-danger"
                                     onclick="return confirm('Willst du wirklich alle Zähler löschen ?');">
                                     <i class="fas fa-trash me-2"></i>Allgemeine Zähler löschen
                                 </a>
-                                <a href="/team/clearTeamCounters" class="btn btn-outline-danger"
+                                <a data-post href="/team/clearTeamCounters" class="btn btn-outline-danger"
                                     onclick="return confirm('Are you sure you want to clear all team counters?');">
                                     <i class="fas fa-users me-2"></i>Team-Zähler löschen
                                 </a>
@@ -765,7 +765,7 @@
                             </div>
 
                             <div class="d-grid">
-                                <a href="/mainSettings/resetVisitorCounters" class="btn btn-warning"
+                                <a data-post href="/mainSettings/resetVisitorCounters" class="btn btn-warning"
                                     onclick="return confirm('Are you sure you want to reset all visitor counters?');">
                                     <i class="fas fa-chart-line me-2"></i>Besucher-Zähler zurücksetzen
                                 </a>
