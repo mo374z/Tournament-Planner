@@ -5,8 +5,7 @@ const bcrypt = require('bcrypt');
 const Team = mongoose.model('Team');
 const Player = mongoose.model('Player');
 const MainSettings = mongoose.model('MainSettings');
-const cookieParser = require('cookie-parser');
-const { checkLoginStatus, isAdmin, jwtSecretkey } = require('../middleware/auth');
+const { checkLoginStatus, isAdmin } = require('../middleware/auth');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -43,13 +42,7 @@ const uploadOptions = {
 const upload = multer({ storage: storage, ...uploadOptions });
 const uploadLogo = multer({ storage: logoStorage, ...uploadOptions });
 
-// Das Team-Cookie ist signiert: Wer nur die (öffentlich sichtbare) Team-ID kennt, kann es nicht fälschen.
-// Ungültige Signaturen werden wie "nicht angemeldet" behandelt.
-router.use(cookieParser(jwtSecretkey));
-router.use((req, res, next) => {
-  req.cookies.myTeamId = req.signedCookies.myTeamId || undefined;
-  next();
-});
+router.use(require('../middleware/teamCookie'));
 
 // MyTeam Login Page
 router.get("/login", checkLoginStatus, async (req, res) => {
