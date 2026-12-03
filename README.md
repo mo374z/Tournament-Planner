@@ -43,10 +43,12 @@ Voraussetzung: Docker mit Compose-Plugin.
 ./install.sh https://deine-domain.de   # lokal zum Testen: ./install.sh
 ```
 
-Das Skript legt beim ersten Lauf eine `.env` mit zufälligem `JWT_SECRET` und `ADMIN_PASSWORD` an,
+Das Skript legt beim ersten Lauf eine `.env` mit zufälligem `JWT_SECRET` und `ADMIN_PASSWORD` an
+(eigenes Passwort vorgeben: `ADMIN_PASSWORD='dein-passwort' ./install.sh https://deine-domain.de`),
 baut das App-Image und startet App, MongoDB und Caddy (Reverse-Proxy, holt bei einer
 `https://`-Adresse selbst ein Let's-Encrypt-Zertifikat; dafür müssen die Ports 80 und 443 erreichbar sein).
-Erster Login: `admin` mit dem `ADMIN_PASSWORD` aus `.env`.
+Erster Login: `admin` mit dem `ADMIN_PASSWORD` aus `.env`. Das Passwort gilt nur beim Anlegen des Admins;
+später wird es in der Benutzerliste geändert, nicht über die `.env`.
 
 - Update: `git pull && ./install.sh`
 - Logs: `docker compose logs -f app`
