@@ -23,6 +23,9 @@ Welcome to Tournament-Planner - your comprehensive solution for managing the leg
   - Mobile-friendly interface
   - Seamless desktop experience
 
+### Küchendisplay
+Unter **Einstellungen → Sounds → Sounds für Kasse** kann für neue Küchenbestellungen eine MP3-Datei hochgeladen, heruntergeladen, entfernt und der Ton aktiviert oder deaktiviert werden. Ohne Datei oder bei deaktiviertem Ton bleibt das Display stumm. Auf dem Küchendisplay kann der Ton mit **Ton aktivieren / testen** freigegeben und geprüft werden, bevor Bestellungen eintreffen.
+
 ## 💻 Technical Overview
 
 ### Deployment

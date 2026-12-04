@@ -93,11 +93,16 @@
         </div>
         <div class="kitchen-header-actions">
             <span id="kitchenConnection" class="badge rounded-pill bg-secondary px-3 py-2">Verbinde …</span>
+            <button type="button" id="enableKitchenSound" class="btn btn-outline-secondary">Ton aktivieren / testen</button>
             <a href="/cashier/order" class="btn btn-primary px-3">← Zur Kasse</a>
         </div>
     </header>
 
     <div id="kitchenError" class="alert alert-danger d-none" role="alert"></div>
+    <div id="kitchenSoundWarning" class="alert alert-warning d-none" role="alert">
+        <span id="kitchenSoundMessage"></span>
+        <button type="button" id="retryKitchenSound" class="btn btn-sm btn-warning ms-2 d-none">Ton aktivieren</button>
+    </div>
     <section id="kitchenOrders" class="row g-3 pb-4" aria-live="polite"></section>
     <div id="kitchenEmpty" class="kitchen-empty mt-3">
         <h2 class="h4">Noch keine offenen Bestellungen</h2>
@@ -112,6 +117,43 @@
     const orderCount = document.getElementById('openOrderCount');
     const errorBanner = document.getElementById('kitchenError');
     const connectionBadge = document.getElementById('kitchenConnection');
+    const soundWarning = document.getElementById('kitchenSoundWarning');
+    const soundMessage = document.getElementById('kitchenSoundMessage');
+    const retrySound = document.getElementById('retryKitchenSound');
+
+    async function playKitchenOrderSound({ announceDisabled = false } = {}) {
+        try {
+            const response = await fetch('/cashier/kitchen/sound', { cache: 'no-store' });
+            if (!response.ok) throw new Error('Bestellton-Einstellungen konnten nicht geladen werden.');
+            const { soundUrl } = await response.json();
+            if (soundUrl === null) {
+                retrySound.classList.add('d-none');
+                if (announceDisabled) {
+                    soundMessage.textContent = 'Es ist kein Bestellton aktiviert oder hochgeladen.';
+                    soundWarning.classList.remove('d-none');
+                } else {
+                    soundWarning.classList.add('d-none');
+                }
+                return;
+            }
+            if (typeof soundUrl !== 'string' || !soundUrl) throw new Error('Ungültige Bestellton-Einstellungen.');
+            const audio = new Audio(soundUrl + '?t=' + Date.now());
+            await audio.play();
+            soundWarning.classList.add('d-none');
+            retrySound.classList.add('d-none');
+        } catch (error) {
+            console.error('Bestellton:', error);
+            const blocked = error.name === 'NotAllowedError';
+            soundMessage.textContent = blocked
+                ? 'Der Browser blockiert den Bestellton. Bitte den Ton aktivieren.'
+                : 'Der Bestellton konnte nicht abgespielt werden. Bitte Einstellungen und Audiodatei prüfen.';
+            retrySound.classList.toggle('d-none', !blocked);
+            soundWarning.classList.remove('d-none');
+        }
+    }
+
+    document.getElementById('enableKitchenSound').addEventListener('click', () => playKitchenOrderSound({ announceDisabled: true }));
+    retrySound.addEventListener('click', () => playKitchenOrderSound({ announceDisabled: true }));
 
     function escapeHtml(value) {
         return String(value).replace(/[&<>"']/g, character => ({
@@ -235,8 +277,10 @@
         connectionBadge.className = 'badge bg-danger';
     });
     socket.on('kitchenOrderCreated', order => {
+        const isNew = !kitchenOrders.has(order.id);
         kitchenOrders.set(order.id, order);
         renderOrders();
+        if (isNew) playKitchenOrderSound();
     });
     socket.on('kitchenOrderRemoved', orderId => {
         kitchenOrders.delete(orderId);
