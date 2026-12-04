@@ -7,6 +7,7 @@ const { commonMiddleware } = require('../middleware/auth');
 const path = require('path');
 const fs = require('fs');
 const { parseLocalInput } = require('../services/timezone');
+const { soundsDir, soundNames } = require('../services/soundFiles');
 
 commonMiddleware(router, ['admin']); // Only admins can access the main settings page
 
@@ -38,6 +39,7 @@ function createDefaultMainSettings() {
             showAdvertisingPosters: true,
             showRankingTable: false,
             showLiveGame: false,
+            showAnniversaryLogo: false,
         },
         liveGamePageOptions: {
             showTeamLogos: true
@@ -90,7 +92,10 @@ router.get('/', async (req, res) => {
         const backupDbs = listBackups();  // Get a list of all backup databases
 
         // Render the edit page with the MainSettings data
-        res.render('layouts/editMainSettings', { mainSettings, generalCounters, dbs, dbName, backupDbs, scheduleTemplates: listTemplates() });
+        res.render('layouts/editMainSettings', {
+            mainSettings, generalCounters, dbs, dbName, backupDbs, scheduleTemplates: listTemplates(),
+            soundError: req.query.soundError === '1', soundSaved: req.query.soundSaved === '1'
+        });
     } catch (err) {
         console.error('Error fetching MainSettings data:', err);
         res.status(500).send('Internal Server Error');
@@ -217,10 +222,10 @@ router.post('/', async (req, res) => {
 // POST route to handle form submission and update Public Page Settings
 router.post('/publicPageSettings', async (req, res) => {
     try {
-        const { showAdvertisingPosters, showRankingTable, showLiveGame } = req.body;
+        const { showAdvertisingPosters, showRankingTable, showLiveGame, showAnniversaryLogo } = req.body;
 
         // Find the MainSettings document and update its values
-        const mainSettings = await MainSettings.findOne({});
+        let mainSettings = await MainSettings.findOne({});
 
         // If no MainSettings data found, create a new MainSettings with default values
         if (!mainSettings) {
@@ -230,7 +235,8 @@ router.post('/publicPageSettings', async (req, res) => {
         mainSettings.publicPageOptions = {
             showAdvertisingPosters: showAdvertisingPosters === 'on',
             showRankingTable: showRankingTable === 'on',
-            showLiveGame: showLiveGame === 'on'
+            showLiveGame: showLiveGame === 'on',
+            showAnniversaryLogo: showAnniversaryLogo === 'on'
         };
 
         // Save the updated MainSettings
@@ -684,15 +690,21 @@ router.post('/ads/delete', (req, res) => {
 });
 
 // ---- Sound settings (stored as src/static/sounds/<name>.mp3) ----
-const soundsDir = path.join(__dirname, '../static/sounds');
-const soundNames = { start: 'startsound', pause: 'pausesound', resume: 'resumesound', end: 'endsound' };
 const soundUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 10 * 1024 * 1024 },
     fileFilter: (req, file, cb) => cb(null, path.extname(file.originalname).toLowerCase() === '.mp3')
 });
 
-router.post('/sounds/upload/:type', soundUpload.single('soundFile'), (req, res) => {
+router.post('/sounds/upload/:type', (req, res, next) => {
+    soundUpload.single('soundFile')(req, res, err => {
+        if (err) {
+            console.error('Error uploading sound:', err);
+            return res.redirect('/mainSettings?soundError=1#sounds');
+        }
+        next();
+    });
+}, (req, res) => {
     const name = soundNames[req.params.type];
     if (!name || !req.file) {
         return res.redirect('/mainSettings?soundError=1#sounds');

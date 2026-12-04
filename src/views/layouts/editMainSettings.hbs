@@ -392,6 +392,12 @@
                                         <i class="fas fa-futbol me-2"></i>Live-Spiel anzeigen
                                     </label>
                                 </div>
+                                <div class="form-check form-switch mb-3">
+                                    <input class="form-check-input" type="checkbox" id="showAnniversaryLogo" name="showAnniversaryLogo" {{#if mainSettings.publicPageOptions.showAnniversaryLogo}}checked{{/if}}>
+                                    <label class="form-check-label" for="showAnniversaryLogo">
+                                        <i class="fas fa-image me-2"></i>40-Jahre-Logo im Header anzeigen (alle Seiten)
+                                    </label>
+                                </div>
                                 <div class="d-grid gap-2">
                                     <button type="submit" class="btn btn-primary">
                                         <i class="fas fa-save me-2"></i>Speichern
@@ -615,6 +621,8 @@
 
         <!-- Sounds Tab -->
         <div class="tab-pane fade" id="sounds-tab-pane" role="tabpanel" aria-labelledby="sounds-tab" tabindex="0">
+            {{#if soundError}}<div class="alert alert-danger" role="alert">Sound konnte nicht hochgeladen werden. Bitte eine MP3-Datei mit maximal 10 MB auswählen.</div>{{/if}}
+            {{#if soundSaved}}<div class="alert alert-success" role="status">Sound wurde hochgeladen.</div>{{/if}}
             <div class="card border border-secondary shadow-sm">
                 <div class="card-header bg-primary text-white">
                     <h5 class="mb-0"><i class="fas fa-volume-up me-2"></i>Sounds für das Live-Game</h5>
@@ -666,6 +674,35 @@
                                 </form>
                             </div>
                         </div>
+                    </div>
+                </div>
+            </div>
+            <div class="card border border-secondary shadow-sm mt-4">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="fas fa-volume-up me-2"></i>Sounds für Kasse</h5>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">Der Ton wird bei neuen Bestellungen auf dem Küchendisplay abgespielt. Ohne hochgeladene Datei oder bei deaktiviertem Ton bleibt es stumm. Nur MP3-Dateien (max. 10 MB).</p>
+                    <div class="border rounded p-3">
+                        <div class="d-flex justify-content-between">
+                            <h6>Neue Küchenbestellung <small class="text-muted">(kitchenordersound.mp3)</small></h6>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input sound-toggle" type="checkbox" id="kitchenOrderSound" data-type="kitchenOrder" {{#if mainSettings.soundOptions.kitchenOrder}}checked{{/if}}>
+                                <label class="form-check-label" for="kitchenOrderSound">Aktiv</label>
+                            </div>
+                        </div>
+                        <div data-sound="kitchenOrder" data-when="exists" class="d-none mb-2">
+                            <span class="badge bg-success">Hochgeladen</span>
+                            <a class="btn btn-sm btn-outline-secondary" href="/mainSettings/sounds/download/kitchenOrder"><i class="fas fa-download me-1"></i>Herunterladen</a>
+                            <form action="/mainSettings/sounds/delete/kitchenOrder" method="POST" class="d-inline" onsubmit="return confirm('Bestellton entfernen?');">
+                                <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash me-1"></i>Entfernen</button>
+                            </form>
+                        </div>
+                        <div data-sound="kitchenOrder" data-when="missing" class="mb-2"><span class="badge bg-secondary">Kein Sound</span></div>
+                        <form action="/mainSettings/sounds/upload/kitchenOrder" method="POST" enctype="multipart/form-data" class="d-flex gap-2">
+                            <input type="file" name="soundFile" accept=".mp3,audio/mpeg" class="form-control form-control-sm" required>
+                            <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-upload me-1"></i>Hochladen</button>
+                        </form>
                     </div>
                 </div>
             </div>
@@ -810,20 +847,36 @@
     }
 
     // Sounds tab: show which sounds are uploaded, open tab via #sounds
-    fetch('/mainSettings/sounds/status').then(r => r.json()).then(status => {
+    fetch('/mainSettings/sounds/status').then(r => {
+        if (!r.ok) throw new Error('Soundstatus konnte nicht geladen werden.');
+        return r.json();
+    }).then(status => {
         Object.entries(status).forEach(([type, exists]) => {
             document.querySelectorAll(`[data-sound="${type}"]`).forEach(el => {
                 el.classList.toggle('d-none', el.dataset.when === 'exists' ? !exists : exists);
             });
         });
+    }).catch(error => {
+        console.error(error);
+        alert('Soundstatus konnte nicht geladen werden.');
     });
     document.querySelectorAll('.sound-toggle').forEach(box => {
-        box.addEventListener('change', () => {
-            fetch('/mainSettings/sounds/toggle/' + box.dataset.type, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ enabled: box.checked })
-            }).then(r => { if (!r.ok) { alert('Fehler beim Speichern'); box.checked = !box.checked; } });
+        box.addEventListener('change', async () => {
+            box.disabled = true;
+            try {
+                const response = await fetch('/mainSettings/sounds/toggle/' + box.dataset.type, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled: box.checked })
+                });
+                if (!response.ok) throw new Error('Fehler beim Speichern');
+            } catch (error) {
+                console.error(error);
+                alert('Fehler beim Speichern der Soundeinstellung.');
+                box.checked = !box.checked;
+            } finally {
+                box.disabled = false;
+            }
         });
     });
     if (location.hash === '#sounds') {

@@ -57,6 +57,10 @@ var MainSettingsSchema = new mongoose.Schema({
         showLiveGame: {
             type: Boolean,
             default: false
+        },
+        showAnniversaryLogo: {
+            type: Boolean,
+            default: false
         }
     },
     liveGamePageOptions: {
@@ -69,7 +73,8 @@ var MainSettingsSchema = new mongoose.Schema({
         start: { type: Boolean, default: true },
         pause: { type: Boolean, default: true },
         resume: { type: Boolean, default: true },
-        end: { type: Boolean, default: true }
+        end: { type: Boolean, default: true },
+        kitchenOrder: { type: Boolean, default: false }
     },
     feedbackOptions: {
         enableFeedback: {

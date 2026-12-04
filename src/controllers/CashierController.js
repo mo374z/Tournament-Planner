@@ -1,12 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const mongoose = require('mongoose');
+const fs = require('fs');
+const path = require('path');
 const Team = mongoose.model('Team');
 const ProductSales = mongoose.model('ProductSales');
 const ProductSaleLog = mongoose.model('ProductSaleLog');
 const Product = require('../models/Product');
 const { updateSocketConfig } = require('../config/socketConfig');
 const { getBeerRankingState } = require('../services/beerRankingState');
+const { soundsDir, soundNames } = require('../services/soundFiles');
 const socketConfig = updateSocketConfig(process.argv.slice(2));
 
 // Middleware to check if user is logged in
@@ -142,6 +145,20 @@ router.get('/kitchen', cookieParser(), verifyToken, authorizeRoles('admin', 'cas
 
 router.get('/kitchen/orders', cookieParser(), verifyToken, authorizeRoles('admin', 'cashier'), (req, res) => {
     res.json({ success: true, orders: kitchenOrders });
+});
+
+router.get('/kitchen/sound', cookieParser(), verifyToken, authorizeRoles('admin', 'cashier'), async (req, res) => {
+    try {
+        const settings = await mongoose.model('MainSettings').findOne({}, 'soundOptions.kitchenOrder').lean();
+        const fileName = `${soundNames.kitchenOrder}.mp3`;
+        const enabled = settings?.soundOptions?.kitchenOrder === true &&
+            fs.existsSync(path.join(soundsDir, fileName));
+        res.set('Cache-Control', 'no-store');
+        res.json({ soundUrl: enabled ? `/sounds/${fileName}` : null });
+    } catch (err) {
+        console.error('Error loading kitchen sound settings:', err);
+        res.status(500).json({ message: 'Bestellton-Einstellungen konnten nicht geladen werden.' });
+    }
 });
 
 router.post('/kitchen/orders/:orderId/complete', cookieParser(), verifyToken, authorizeRoles('admin', 'cashier'), (req, res) => {
