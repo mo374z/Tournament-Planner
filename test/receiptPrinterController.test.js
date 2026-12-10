@@ -1,0 +1,96 @@
+const assert = require('assert');
+const express = require('express');
+const mongoose = require('mongoose');
+const testEnv = require('./helpers/testEnv');
+const { adminRouter, deviceRouter } = require('../src/controllers/ReceiptPrinterController');
+
+describe('receipt printer controller', function () {
+    let server;
+    let base;
+    const cookie = testEnv.adminCookie();
+    const ReceiptPrinterJob = mongoose.model('ReceiptPrinterJob');
+    const ReceiptPrinterStatus = mongoose.model('ReceiptPrinterStatus');
+
+    before(async function () {
+        await testEnv.connect();
+        const app = express();
+        app.use(express.json());
+        app.use(express.urlencoded({ extended: true }));
+        app.use('/receipt-printer/device', deviceRouter);
+        app.use('/receipt-printer', adminRouter);
+        server = await new Promise(resolve => {
+            const s = app.listen(0, () => resolve(s));
+        });
+        base = `http://127.0.0.1:${server.address().port}`;
+    });
+
+    beforeEach(async function () {
+        await Promise.all([ReceiptPrinterJob.deleteMany({}), ReceiptPrinterStatus.deleteMany({})]);
+    });
+
+    after(async function () {
+        await new Promise(resolve => server.close(resolve));
+        await testEnv.disconnect();
+    });
+
+    const admin = (method, url, body) => fetch(base + url, {
+        method,
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined
+    });
+    const device = (method, url, key, body) => fetch(base + '/receipt-printer/device' + url, {
+        method,
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined
+    });
+    const createKey = async () => (await (await admin('POST', '/receipt-printer/device-key')).json()).key;
+
+    it('requires an admin session', async function () {
+        assert.strictEqual((await fetch(base + '/receipt-printer/status', { redirect: 'manual' })).status, 401);
+        const user = await fetch(base + '/receipt-printer/status', { headers: { Cookie: testEnv.adminCookie('user') }, redirect: 'manual' });
+        assert.strictEqual(user.status, 403);
+    });
+
+    it('rejects the device API without a generated or matching key', async function () {
+        assert.strictEqual((await device('GET', '/jobs/next?ready=true', 'x')).status, 503);
+        const key = await createKey();
+        assert.strictEqual((await device('GET', '/jobs/next?ready=true', 'wrong')).status, 401);
+        assert.strictEqual((await fetch(base + '/receipt-printer/device/jobs/next')).status, 401);
+        assert.strictEqual((await device('GET', '/jobs/next?ready=false', key)).status, 204);
+    });
+
+    it('stores only a hash and invalidates the old key on regeneration', async function () {
+        const first = await createKey();
+        const stored = await ReceiptPrinterStatus.findById('receipt-printer').lean();
+        assert.ok(stored.deviceKeyHash);
+        assert.notStrictEqual(stored.deviceKeyHash, first);
+        const second = await createKey();
+        assert.strictEqual((await device('GET', '/jobs/next?ready=false', first)).status, 401);
+        assert.strictEqual((await device('GET', '/jobs/next?ready=false', second)).status, 204);
+    });
+
+    it('queues a job, hands it out only when ready and records the result', async function () {
+        const key = await createKey();
+        const created = await admin('POST', '/receipt-printer/jobs', { type: 'text', text: 'Hallo' });
+        assert.strictEqual(created.status, 201);
+        const { id } = await created.json();
+
+        assert.strictEqual((await device('GET', '/jobs/next?ready=false', key)).status, 204);
+        const claimed = await device('GET', '/jobs/next?ready=true', key);
+        assert.strictEqual(claimed.status, 200);
+        assert.strictEqual((await claimed.json()).id, id);
+        assert.strictEqual((await device('GET', '/jobs/next?ready=true', key)).status, 204);
+
+        assert.strictEqual((await device('POST', `/jobs/${id}/result`, key, { success: true })).status, 200);
+        assert.strictEqual((await ReceiptPrinterJob.findById(id)).status, 'completed');
+
+        const status = await (await admin('GET', '/receipt-printer/status')).json();
+        assert.strictEqual(status.online, true);
+        assert.strictEqual(status.deviceKeyConfigured, true);
+    });
+
+    it('rejects invalid job input', async function () {
+        const res = await admin('POST', '/receipt-printer/jobs', { type: 'text', text: ' ' });
+        assert.strictEqual(res.status, 400);
+    });
+});

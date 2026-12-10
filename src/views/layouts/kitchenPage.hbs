@@ -181,7 +181,7 @@
                 </li>
             `).join('');
             const team = order.teamGroup
-                ? `${escapeHtml(order.teamName)} <span class="text-muted">· Gruppe ${escapeHtml(order.teamGroup)}</span>`
+                ? `${escapeHtml(order.teamName)} <small class="text-muted fw-normal">· Gruppe ${escapeHtml(order.teamGroup)}</small>`
                 : escapeHtml(order.teamName);
 
             return `

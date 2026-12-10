@@ -26,6 +26,12 @@ Welcome to Tournament-Planner - your comprehensive solution for managing the leg
 ### Küchendisplay
 Unter **Einstellungen → Sounds → Sounds für Kasse** kann für neue Küchenbestellungen eine MP3-Datei hochgeladen, heruntergeladen, entfernt und der Ton aktiviert oder deaktiviert werden. Ohne Datei oder bei deaktiviertem Ton bleibt das Display stumm. Auf dem Küchendisplay kann der Ton mit **Ton aktivieren / testen** freigegeben und geprüft werden, bevor Bestellungen eintreffen.
 
+### Receipt-Printer-Test mit ESP32
+
+Unter **Receipt-Printer-Test** können Administratoren Text-, QR-Code- und Barcode-Aufträge anlegen. Der ESP32 holt die Aufträge über eine ausgehende Verbindung vom Server ab; dafür muss kein Port zum ESP32 freigegeben werden.
+
+Es ist keine Serverkonfiguration nötig: Auf der Seite erzeugt ein Administrator per Button einen Geräte-Schlüssel (wird nur einmal angezeigt, in der Datenbank liegt nur der Hash). Dieser Schlüssel wird in die lokale ESP32-Datei `include/receipt_printer_config.h` eingetragen. Die Firmware-Konfiguration und WLAN-/Serverhinweise stehen in der README des ESP32-Projekts. Für HTTPS muss dort auch das CA-Zertifikat des Servers hinterlegt werden. Eine HTTP-Adresse sollte nur zum lokalen Test im vertrauenswürdigen WLAN verwendet werden.
+
 ## 💻 Technical Overview
 
 ### Deployment

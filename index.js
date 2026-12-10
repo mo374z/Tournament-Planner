@@ -27,6 +27,7 @@ const FeedbackController = require("./src/controllers/FeedbackController");
 const MyTeamController = require("./src/controllers/MyTeamController");
 const CashierController = require("./src/controllers/CashierController").router;
 const DecisionController = require("./src/controllers/DecisionController").router;
+const ReceiptPrinterController = require("./src/controllers/ReceiptPrinterController");
 
 const socketConfig = updateSocketConfig(process.argv.slice(2));
 
@@ -286,6 +287,8 @@ app.use("/certificate", CertificateController);
 app.use("/feedback", FeedbackController);
 app.use("/myteam", MyTeamController);
 app.use("/cashier", CashierController);
+app.use("/receipt-printer/device", ReceiptPrinterController.deviceRouter);
+app.use("/receipt-printer", ReceiptPrinterController.adminRouter);
 
 app.use("/user", AuthenticationController);
 
