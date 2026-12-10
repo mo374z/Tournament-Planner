@@ -62,6 +62,7 @@ require('./Feedback');
 require('./ProductSales');
 require('./ProductSaleLog');
 require('./Product');
+require('./ReceiptPrinter');
 
 
 async function createDb(dbName) {   // Create a new database for the tournament

@@ -1,0 +1,228 @@
+<div class="container">
+    <h1>Receipt-Printer-Test</h1>
+    <p>Testseite für Druckaufträge an den Epson Receipt Printer. Aufträge werden in eine Warteschlange gestellt und vom ESP32 abgeholt.</p>
+
+    <div id="printer-status" class="alert {{#if printerReady}}alert-success{{else}}alert-secondary{{/if}}" role="status">
+        {{#if printerOnline}}
+            {{#if printerReady}}ESP32 verbunden – Drucker bereit.{{else}}ESP32 verbunden – Drucker nicht bereit.{{/if}}
+        {{else}}
+            ESP32 nicht verbunden.
+        {{/if}}
+    </div>
+
+    <section class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">ESP32 verbinden (Geräte-Schlüssel)</h2>
+            <p id="key-state" class="mb-2">
+                {{#if deviceKeyConfigured}}
+                    Ein Geräte-Schlüssel ist aktiv (erzeugt am {{deviceKeyCreatedAt}}). Aus Sicherheitsgründen wird er nicht erneut angezeigt.
+                {{else}}
+                    Es wurde noch kein Geräte-Schlüssel erzeugt. Der ESP32 kann sich noch nicht anmelden.
+                {{/if}}
+            </p>
+            <button id="key-button" class="btn btn-outline-primary" type="button">
+                {{#if deviceKeyConfigured}}Neuen Schlüssel erzeugen{{else}}Schlüssel erzeugen{{/if}}
+            </button>
+            <div id="key-result" class="mt-3" hidden>
+                <p class="mb-1">Diese Zeile in <code>include/receipt_printer_config.h</code> des ESP32-Projekts eintragen und die Firmware neu hochladen. Sie wird nur jetzt angezeigt:</p>
+                <input id="key-line" class="form-control font-monospace" readonly>
+                <button id="key-copy" class="btn btn-sm btn-secondary mt-2" type="button">Kopieren</button>
+            </div>
+        </div>
+    </section>
+
+    <div class="row g-3">
+        <div class="col-lg-4">
+            <section class="card h-100">
+                <div class="card-body">
+                    <h2 class="h5">Text drucken</h2>
+                    <form class="printer-job-form" method="post" action="/receipt-printer/jobs">
+                        <input type="hidden" name="type" value="text">
+                        <label class="form-label" for="printer-text">Text</label>
+                        <textarea class="form-control mb-3" id="printer-text" name="text" rows="5" maxlength="1000" required>Testdruck Budeturnier</textarea>
+                        <button class="btn btn-primary" type="submit">Text in Warteschlange</button>
+                    </form>
+                </div>
+            </section>
+        </div>
+        <div class="col-lg-4">
+            <section class="card h-100">
+                <div class="card-body">
+                    <h2 class="h5">QR-Code drucken</h2>
+                    <form class="printer-job-form" method="post" action="/receipt-printer/jobs">
+                        <input type="hidden" name="type" value="qr">
+                        <label class="form-label" for="printer-qr">Inhalt oder URL</label>
+                        <input class="form-control mb-3" id="printer-qr" name="data" maxlength="500" required>
+                        <button class="btn btn-primary" type="submit">QR-Code in Warteschlange</button>
+                    </form>
+                </div>
+            </section>
+        </div>
+        <div class="col-lg-4">
+            <section class="card h-100">
+                <div class="card-body">
+                    <h2 class="h5">Barcode drucken</h2>
+                    <form class="printer-job-form" method="post" action="/receipt-printer/jobs">
+                        <input type="hidden" name="type" value="barcode">
+                        <label class="form-label" for="printer-barcode">Druckbare ASCII-Zeichen</label>
+                        <input class="form-control mb-3" id="printer-barcode" name="data" maxlength="80" required>
+                        <button class="btn btn-primary" type="submit">Barcode in Warteschlange</button>
+                    </form>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <div id="printer-message" class="mt-3" role="status" aria-live="polite"></div>
+    <h2 class="h4 mt-4">Letzte Druckaufträge</h2>
+    <div class="table-responsive">
+        <table class="table table-striped align-middle">
+            <thead>
+                <tr><th>Zeit</th><th>Typ</th><th>Inhalt</th><th>Status</th><th>Rückmeldung</th></tr>
+            </thead>
+            <tbody id="printer-jobs">
+                {{#each jobs}}
+                    <tr>
+                        <td>{{createdAt}}</td>
+                        <td>{{type}}</td>
+                        <td><pre class="mb-0 text-wrap">{{summary}}</pre></td>
+                        <td>{{status}}</td>
+                        <td>{{message}}</td>
+                    </tr>
+                {{else}}
+                    <tr><td colspan="5">Noch keine Druckaufträge.</td></tr>
+                {{/each}}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    (function () {
+        var statusElement = document.getElementById('printer-status');
+        var jobsElement = document.getElementById('printer-jobs');
+        var messageElement = document.getElementById('printer-message');
+        var statusNames = {
+            queued: 'Wartet',
+            printing: 'Wird gedruckt',
+            completed: 'Gedruckt',
+            failed: 'Fehler'
+        };
+        var typeNames = { text: 'Text', qr: 'QR-Code', barcode: 'Barcode' };
+
+        function renderJobs(jobs) {
+            jobsElement.replaceChildren();
+            if (!jobs.length) {
+                var emptyRow = document.createElement('tr');
+                var emptyCell = document.createElement('td');
+                emptyCell.colSpan = 5;
+                emptyCell.textContent = 'Noch keine Druckaufträge.';
+                emptyRow.appendChild(emptyCell);
+                jobsElement.appendChild(emptyRow);
+                return;
+            }
+            jobs.forEach(function (job) {
+                var row = document.createElement('tr');
+                [job.createdAt, typeNames[job.type] || job.type, job.summary,
+                    statusNames[job.status] || job.status, job.message || ''].forEach(function (value, index) {
+                    var cell = document.createElement('td');
+                    cell.textContent = value;
+                    if (index === 2) cell.style.whiteSpace = 'pre-wrap';
+                    row.appendChild(cell);
+                });
+                jobsElement.appendChild(row);
+            });
+        }
+
+        function refreshStatus() {
+            fetch('/receipt-printer/status')
+                .then(function (response) {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    return response.json();
+                })
+                .then(function (data) {
+                    statusElement.className = 'alert ' + (data.ready ? 'alert-success' : 'alert-secondary');
+                    statusElement.textContent = data.online
+                        ? (data.ready ? 'ESP32 verbunden – Drucker bereit.' : 'ESP32 verbunden – Drucker nicht bereit.')
+                        : 'ESP32 nicht verbunden.';
+                    renderJobs(data.jobs);
+                })
+                .catch(function () {
+                    statusElement.className = 'alert alert-danger';
+                    statusElement.textContent = 'Status konnte nicht vom Server geladen werden.';
+                });
+        }
+
+        document.querySelectorAll('.printer-job-form').forEach(function (form) {
+            form.addEventListener('submit', function (event) {
+                event.preventDefault();
+                var submitButton = form.querySelector('button[type="submit"]');
+                submitButton.disabled = true;
+                messageElement.className = 'mt-3 text-muted';
+                messageElement.textContent = 'Druckauftrag wird angelegt…';
+                fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: new URLSearchParams(new FormData(form)).toString()
+                })
+                    .then(function (response) {
+                        return response.json().then(function (data) {
+                            if (!response.ok) throw new Error(data.error || 'HTTP ' + response.status);
+                            return data;
+                        });
+                    })
+                    .then(function () {
+                        messageElement.className = 'mt-3 text-success';
+                        messageElement.textContent = 'Druckauftrag wurde in die Warteschlange gestellt.';
+                        refreshStatus();
+                    })
+                    .catch(function (error) {
+                        messageElement.className = 'mt-3 text-danger';
+                        messageElement.textContent = 'Fehler: ' + error.message;
+                    })
+                    .finally(function () {
+                        submitButton.disabled = false;
+                    });
+            });
+        });
+
+        var keyButton = document.getElementById('key-button');
+        var keyResult = document.getElementById('key-result');
+        var keyLine = document.getElementById('key-line');
+        keyButton.addEventListener('click', function () {
+            if (!document.getElementById('key-state').textContent.includes('noch kein') &&
+                !confirm('Der bisherige Schlüssel wird ungültig und der ESP32 muss neu konfiguriert werden. Fortfahren?')) {
+                return;
+            }
+            keyButton.disabled = true;
+            fetch('/receipt-printer/device-key', { method: 'POST' })
+                .then(function (response) {
+                    return response.json().then(function (data) {
+                        if (!response.ok) throw new Error(data.error || 'HTTP ' + response.status);
+                        return data;
+                    });
+                })
+                .then(function (data) {
+                    keyLine.value = '#define RECEIPT_PRINTER_DEVICE_KEY "' + data.key + '"';
+                    keyResult.hidden = false;
+                    document.getElementById('key-state').textContent =
+                        'Neuer Geräte-Schlüssel erzeugt. Der bisherige Schlüssel ist ungültig.';
+                    keyButton.textContent = 'Neuen Schlüssel erzeugen';
+                })
+                .catch(function (error) {
+                    messageElement.className = 'mt-3 text-danger';
+                    messageElement.textContent = 'Fehler: ' + error.message;
+                })
+                .finally(function () {
+                    keyButton.disabled = false;
+                });
+        });
+        document.getElementById('key-copy').addEventListener('click', function () {
+            keyLine.select();
+            if (navigator.clipboard) navigator.clipboard.writeText(keyLine.value);
+        });
+
+        refreshStatus();
+        window.setInterval(refreshStatus, 4000);
+    })();
+</script>
