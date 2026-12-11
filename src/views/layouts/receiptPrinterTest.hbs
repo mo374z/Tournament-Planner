@@ -1,6 +1,6 @@
 <div class="container">
     <h1>Receipt-Printer-Test</h1>
-    <p>Testseite für Druckaufträge an den Epson Receipt Printer. Aufträge werden in eine Warteschlange gestellt und vom ESP32 abgeholt.</p>
+    <p>Testseite für Druckaufträge an den Epson Receipt Printer. Aufträge bleiben in der Warteschlange, bis der ESP32 bereit ist. Bei unklarem Druckergebnis bitte den Drucker prüfen; der Auftrag wird nicht automatisch wiederholt.</p>
 
     <div id="printer-status" class="alert {{#if printerReady}}alert-success{{else}}alert-secondary{{/if}}" role="status">
         {{#if printerOnline}}
@@ -106,7 +106,8 @@
             queued: 'Wartet',
             printing: 'Wird gedruckt',
             completed: 'Gedruckt',
-            failed: 'Fehler'
+            failed: 'Fehler',
+            uncertain: 'Ergebnis unklar – Drucker prüfen'
         };
         var typeNames = { text: 'Text', qr: 'QR-Code', barcode: 'Barcode' };
 

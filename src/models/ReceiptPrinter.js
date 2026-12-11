@@ -12,7 +12,7 @@ const ReceiptPrinterJobSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['queued', 'printing', 'completed', 'failed'],
+        enum: ['queued', 'printing', 'completed', 'failed', 'uncertain'],
         default: 'queued',
         required: true
     },
