@@ -9,7 +9,6 @@ const printerSocket = require('../services/receiptPrinterSocket');
 const ReceiptPrinterJob = mongoose.model('ReceiptPrinterJob');
 const ReceiptPrinterStatus = mongoose.model('ReceiptPrinterStatus');
 const STATUS_ID = 'receipt-printer';
-const ONLINE_TIMEOUT_MS = 45000;
 const adminRouter = express.Router();
 const deviceRouter = express.Router();
 
@@ -43,6 +42,7 @@ async function verifyDeviceKey(req, res, next) {
 }
 
 function jobSummary(job) {
+    if (job.sensitive) return '[Team-Zugangscode]';
     if (job.type === 'receipt') {
         return job.payload.blocks.map(block => {
             if (block.type === 'text') return block.text;
@@ -66,7 +66,7 @@ function serializeJob(job) {
         type: job.type,
         summary: jobSummary(job),
         status: job.status,
-        message: job.message,
+        message: job.sensitive ? '' : job.message,
         createdAt: job.createdAt.toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })
     };
 }
@@ -76,12 +76,10 @@ async function loadOverview() {
         ReceiptPrinterStatus.findById(STATUS_ID).lean(),
         ReceiptPrinterJob.find({}).sort({ createdAt: -1 }).limit(20).lean()
     ]);
-    const connection = printerSocket.printerConnection();
-    const legacyOnline = !!printer && !!printer.lastSeenAt && Date.now() - printer.lastSeenAt.getTime() < ONLINE_TIMEOUT_MS;
-    const online = connection.online || legacyOnline;
+    const connection = printerSocket.printerConnection(printer);
     return {
-        online,
-        ready: connection.online ? connection.ready : legacyOnline && printer.ready,
+        online: connection.online,
+        ready: connection.ready,
         deviceKeyConfigured: !!printer && !!printer.deviceKeyHash,
         deviceKeyCreatedAt: printer && printer.deviceKeyCreatedAt
             ? printer.deviceKeyCreatedAt.toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })
@@ -112,6 +110,15 @@ adminRouter.get('/status', async (req, res) => {
     } catch (error) {
         console.error('Receipt-Printer-Status konnte nicht geladen werden:', error);
         res.status(500).json({ error: 'Status konnte nicht geladen werden.' });
+    }
+});
+
+adminRouter.get('/connection', async (req, res) => {
+    try {
+        res.json(await printerSocket.getPrinterConnection());
+    } catch (error) {
+        console.error('Receipt-Printer-Verbindung konnte nicht geprüft werden:', error);
+        res.status(500).json({ error: 'Druckerverbindung konnte nicht geprüft werden.' });
     }
 });
 
@@ -203,6 +210,7 @@ deviceRouter.post('/jobs/:id/result', async (req, res) => {
         if (!job) {
             return res.status(404).json({ error: 'Aktiver Druckauftrag nicht gefunden.' });
         }
+        await printerSocket.redactSensitiveJob(job._id);
         res.json({ ok: true });
     } catch (error) {
         console.error('Druckergebnis konnte nicht gespeichert werden:', error);

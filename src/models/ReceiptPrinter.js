@@ -20,6 +20,10 @@ const ReceiptPrinterJobSchema = new mongoose.Schema({
         type: String,
         default: ''
     },
+    sensitive: {
+        type: Boolean,
+        default: false
+    },
     startedAt: Date,
     finishedAt: Date
 }, { timestamps: true });

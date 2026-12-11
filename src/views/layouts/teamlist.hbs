@@ -164,9 +164,108 @@ document.addEventListener('DOMContentLoaded', function () {
     <a data-post href="/team/clearTeamCounters" onclick="return confirm('Are you sure you want to clear all team counters?');" class="btn btn-primary mt-3" role="button">Clear All Team Counters</a>
     <a href="/team/downloadAccessCodesCSV" class="btn btn-success mt-3" role="button">Zugangscodes herunterladen</a>
         <a href="/team/downloadTeamListCSV" onclick="return downloadTeamList(this);" class="btn btn-success mt-3" role="button">Teamliste als CSV herunterladen</a>    
+
+    <div class="card border-secondary mt-4 mb-4 text-start">
+        <div class="card-body">
+            <h3 class="h5">Teams auf Bondrucker drucken</h3>
+            <p id="teamPrinterStatus" aria-live="polite">Druckerverbindung wird geprüft …</p>
+            <div class="d-flex flex-wrap align-items-end gap-2">
+                <div>
+                    <label for="teamPrinterSelection" class="form-label">Team auswählen</label>
+                    <select id="teamPrinterSelection" class="form-select" disabled>
+                        <option value="">Bitte auswählen</option>
+                        <option value="all">Alle Teams</option>
+                        {{#each list}}
+                        <option value="{{this.id}}">{{this.name}}</option>
+                        {{/each}}
+                    </select>
+                </div>
+                <button id="printTeamName" type="button" class="btn btn-primary" disabled>Teamnamen drucken</button>
+                <button id="printTeamCode" type="button" class="btn btn-primary" disabled>Team-Zugangscode drucken</button>
+            </div>
+            <small class="text-muted">Zugangscodes können nur für ein einzelnes Team gedruckt werden.</small>
+            <p id="teamPrinterMessage" class="mt-2 mb-0" role="status" aria-live="polite"></p>
+        </div>
+    </div>
 </div>
 
 <script>
+(() => {
+    const selection = document.getElementById('teamPrinterSelection');
+    const nameButton = document.getElementById('printTeamName');
+    const codeButton = document.getElementById('printTeamCode');
+    const status = document.getElementById('teamPrinterStatus');
+    const message = document.getElementById('teamPrinterMessage');
+    let online = false;
+    let busy = false;
+    let checking = false;
+
+    async function fetchWithTimeout(url, options, timeoutMs) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+            return await fetch(url, { ...options, signal: controller.signal });
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+
+    function updateControls() {
+        selection.disabled = !online || busy;
+        nameButton.disabled = !online || busy || !selection.value;
+        codeButton.disabled = !online || busy || !selection.value || selection.value === 'all';
+    }
+
+    async function refreshPrinter() {
+        if (checking) return;
+        checking = true;
+        try {
+            const response = await fetchWithTimeout('/receipt-printer/connection', { cache: 'no-store' }, 5000);
+            if (!response.ok) throw new Error('Druckerverbindung konnte nicht geprüft werden.');
+            const connection = await response.json();
+            online = connection.online === true;
+            status.textContent = online
+                ? (connection.ready ? 'Bondrucker verbunden und bereit.' : 'Bondrucker verbunden, aber nicht bereit. Aufträge warten in der Warteschlange.')
+                : 'Bondrucker nicht verbunden.';
+        } catch (error) {
+            online = false;
+            status.textContent = 'Druckerverbindung konnte nicht geprüft werden.';
+        } finally {
+            checking = false;
+            updateControls();
+        }
+    }
+
+    async function submit(kind) {
+        busy = true;
+        message.textContent = '';
+        updateControls();
+        try {
+            const response = await fetchWithTimeout('/team/print-receipts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ teamId: selection.value, kind })
+            }, 15000);
+            const result = await response.json();
+            message.textContent = response.ok
+                ? `${result.count} Druckauftrag/Druckaufträge zur Warteschlange hinzugefügt.`
+                : (result.error || 'Druckauftrag konnte nicht erstellt werden.');
+        } catch (error) {
+            message.textContent = 'Druckauftrag konnte nicht bestätigt werden. Bitte vor einem erneuten Versuch den Druckverlauf prüfen.';
+        } finally {
+            busy = false;
+            updateControls();
+            refreshPrinter();
+        }
+    }
+
+    selection.addEventListener('change', updateControls);
+    nameButton.addEventListener('click', () => submit('name'));
+    codeButton.addEventListener('click', () => submit('accessCode'));
+    refreshPrinter();
+    setInterval(refreshPrinter, 5000);
+})();
+
 function downloadTeamList(link) {
     const withRanks = confirm('Teamliste mit Platzierungen herunterladen?\nOK = mit Platzierungen, Abbrechen = ohne Platzierungen');
     window.location.href = '/team/downloadTeamListCSV?withRanks=' + (withRanks ? '1' : '0');

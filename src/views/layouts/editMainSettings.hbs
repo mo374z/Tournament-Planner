@@ -49,6 +49,11 @@
             </button>
         </li>
         <li class="nav-item" role="presentation">
+            <button class="nav-link" id="cashier-printer-tab" data-bs-toggle="tab" data-bs-target="#cashier-printer-tab-pane" type="button" role="tab" aria-controls="cashier-printer-tab-pane" aria-selected="false">
+                <i class="fas fa-receipt me-2"></i>Kasse &amp; Bondrucker
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
             <button class="nav-link" id="sounds-tab" data-bs-toggle="tab" data-bs-target="#sounds-tab-pane" type="button" role="tab" aria-controls="sounds-tab-pane" aria-selected="false">
                 <i class="fas fa-volume-up me-2"></i>Sounds
             </button>
@@ -615,6 +620,18 @@
                             </small>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="cashier-printer-tab-pane" role="tabpanel" aria-labelledby="cashier-printer-tab" tabindex="0">
+            <div class="card border border-secondary shadow-sm">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="fas fa-receipt me-2"></i>Kasse &amp; Bondrucker</h5>
+                </div>
+                <div class="card-body d-flex flex-wrap gap-2">
+                    <a href="/cashier/products" class="btn btn-primary">Produkte verwalten</a>
+                    <a href="/receipt-printer" class="btn btn-primary">Bondrucker testen</a>
                 </div>
             </div>
         </div>

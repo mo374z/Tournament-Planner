@@ -9,6 +9,9 @@ const MainSettings = mongoose.model('MainSettings');
 const { commonMiddleware, authorizeRoles } = require('../middleware/auth');
 const { getRank, updateFinalRanks } = require('../models/Team');
 const { gameWinner } = require('../services/penaltyShootout');
+const printerSocket = require('../services/receiptPrinterSocket');
+const { createTeamReceiptJob } = require('../services/teamReceiptJobs');
+const ReceiptPrinterJob = mongoose.model('ReceiptPrinterJob');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -247,6 +250,39 @@ router.post('/saveLogoPosition', async (req, res) => {
   } catch (err) {
     console.log('Error during logo settings save:', err);
     res.status(500).json({ success: false, message: 'Internal Server Error' });
+  }
+});
+
+router.post("/print-receipts", async (req, res) => {
+  const { teamId, kind } = req.body || {};
+  if ((kind !== 'name' && kind !== 'accessCode') ||
+      typeof teamId !== 'string' ||
+      (teamId !== 'all' && !/^[0-9a-f]{24}$/i.test(teamId)) ||
+      (kind === 'accessCode' && teamId === 'all')) {
+    return res.status(400).json({ error: 'Bitte eine gültige Druckart und ein passendes Team auswählen.' });
+  }
+
+  try {
+    if (!(await printerSocket.getPrinterConnection()).online) {
+      return res.status(409).json({ error: 'Der Bondrucker ist nicht verbunden.' });
+    }
+    const filter = teamId === 'all' ? {} : { _id: teamId };
+    const teams = await Team.find(filter).select('name group accessCode').sort({ group: 1, name: 1, _id: 1 }).lean();
+    if (!teams.length) return res.status(404).json({ error: 'Kein passendes Team gefunden.' });
+
+    let jobs;
+    try {
+      jobs = teams.map(team => createTeamReceiptJob(team, kind));
+    } catch (error) {
+      if (error instanceof TypeError) return res.status(400).json({ error: error.message });
+      throw error;
+    }
+    await ReceiptPrinterJob.insertMany(jobs);
+    printerSocket.dispatch();
+    res.status(201).json({ count: jobs.length });
+  } catch (error) {
+    console.error('Team-Bons konnten nicht erstellt werden:', error.name, typeof error.code === 'number' ? error.code : '');
+    res.status(500).json({ error: 'Team-Bons konnten nicht erstellt werden. Bitte vor einem erneuten Versuch den Druckverlauf prüfen.' });
   }
 });
 

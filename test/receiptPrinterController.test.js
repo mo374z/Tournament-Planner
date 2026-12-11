@@ -89,6 +89,30 @@ describe('receipt printer controller', function () {
         assert.strictEqual(status.deviceKeyConfigured, true);
     });
 
+    it('reports the same legacy connection state in the overview and lightweight endpoint', async function () {
+        const key = await createKey();
+        assert.deepStrictEqual(await (await admin('GET', '/receipt-printer/connection')).json(), { online: false, ready: false });
+        await device('GET', '/jobs/next?ready=false', key);
+        assert.deepStrictEqual(await (await admin('GET', '/receipt-printer/connection')).json(), { online: true, ready: false });
+        assert.strictEqual((await (await admin('GET', '/receipt-printer/status')).json()).online, true);
+        await ReceiptPrinterStatus.updateOne({ _id: 'receipt-printer' }, { lastSeenAt: new Date(Date.now() - 46000) });
+        assert.deepStrictEqual(await (await admin('GET', '/receipt-printer/connection')).json(), { online: false, ready: false });
+        assert.strictEqual((await (await admin('GET', '/receipt-printer/status')).json()).online, false);
+    });
+
+    it('redacts sensitive payloads after a legacy HTTP result', async function () {
+        const key = await createKey();
+        const job = await ReceiptPrinterJob.create({
+            type: 'receipt', payload: { secret: 'ABC123' }, status: 'printing', sensitive: true
+        });
+        assert.strictEqual((await device('POST', `/jobs/${job.id}/result`, key, { success: true, message: 'ABC123' })).status, 200);
+        const stored = await ReceiptPrinterJob.findById(job.id).lean();
+        assert.deepStrictEqual(stored.payload, { redacted: true });
+        assert.strictEqual(stored.message, '');
+        const overview = await (await admin('GET', '/receipt-printer/status')).text();
+        assert.ok(!overview.includes('ABC123'));
+    });
+
     it('rejects invalid job input', async function () {
         const res = await admin('POST', '/receipt-printer/jobs', { type: 'text', text: ' ' });
         assert.strictEqual(res.status, 400);

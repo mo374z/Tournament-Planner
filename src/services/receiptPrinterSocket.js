@@ -14,10 +14,16 @@ function hashKey(key) {
 
 async function initializeReceiptPrinterSocket(io) {
     namespace = io.of('/receipt-printer');
-    const recovery = Job.updateMany(
-        { status: 'printing' },
-        { $set: { status: 'uncertain', message: 'Server neu gestartet; Druckergebnis unklar.' } }
-    ).exec();
+    const recovery = (async () => {
+        await Job.updateMany(
+            { status: 'printing' },
+            { $set: { status: 'uncertain', message: 'Server neu gestartet; Druckergebnis unklar.' } }
+        );
+        await Job.updateMany(
+            { sensitive: true, status: { $in: ['completed', 'failed', 'uncertain'] } },
+            { $set: { payload: { redacted: true }, message: '' } }
+        );
+    })();
 
     namespace.use(async (socket, next) => {
         try {
@@ -77,6 +83,7 @@ async function initializeReceiptPrinterSocket(io) {
                     socket.emit('printer-error', { message: 'Druckergebnis konnte keinem Auftrag zugeordnet werden.' });
                     return;
                 }
+                await redactSensitiveJob(job._id);
                 socket.emit('printer-result-ack', { id: data.id });
                 if (!socket.data.jobId || socket.data.jobId.toString() === data.id) {
                     socket.data.busy = false;
@@ -107,6 +114,14 @@ async function markUncertain(id) {
     await Job.updateOne(
         { _id: id, status: 'printing' },
         { $set: { status: 'uncertain', message: 'Verbindung unterbrochen; Druckergebnis unklar.' } }
+    );
+    await redactSensitiveJob(id);
+}
+
+async function redactSensitiveJob(id) {
+    await Job.updateOne(
+        { _id: id, sensitive: true, status: { $in: ['completed', 'failed', 'uncertain'] } },
+        { $set: { payload: { redacted: true }, message: '' } }
     );
 }
 
@@ -147,8 +162,14 @@ function disconnectPrinter() {
     if (active) active.disconnect(true);
 }
 
-function printerConnection() {
-    return { online: !!active && active.connected, ready: !!active && active.connected && active.data.ready };
+function printerConnection(status) {
+    if (active && active.connected) return { online: true, ready: !!active.data.ready };
+    const online = !!status && !!status.lastSeenAt && Date.now() - status.lastSeenAt.getTime() < 45000;
+    return { online, ready: online && !!status.ready };
 }
 
-module.exports = { initializeReceiptPrinterSocket, dispatch, disconnectPrinter, printerConnection, hashKey };
+async function getPrinterConnection() {
+    return printerConnection(await Status.findById(STATUS_ID).lean());
+}
+
+module.exports = { initializeReceiptPrinterSocket, dispatch, disconnectPrinter, printerConnection, getPrinterConnection, redactSensitiveJob, hashKey };

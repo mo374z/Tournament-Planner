@@ -7,6 +7,7 @@ const testEnv = require('./helpers/testEnv');
 require('../src/models/ReceiptPrinter');
 const printer = require('../src/services/receiptPrinterSocket');
 const { adminRouter } = require('../src/controllers/ReceiptPrinterController');
+const { TeamController } = require('../src/controllers/TeamController');
 
 const Job = mongoose.model('ReceiptPrinterJob');
 const Status = mongoose.model('ReceiptPrinterStatus');
@@ -72,6 +73,7 @@ describe('receipt printer Socket.IO', function () {
         const app = express();
         app.use(express.json());
         app.use('/receipt-printer', adminRouter);
+        app.use('/team', TeamController);
         server = http.createServer(app);
         io = new Server(server);
         await printer.initializeReceiptPrinterSocket(io);
@@ -80,7 +82,7 @@ describe('receipt printer Socket.IO', function () {
     });
 
     beforeEach(async function () {
-        await Promise.all([Job.deleteMany({}), Status.deleteMany({})]);
+        await Promise.all([Job.deleteMany({}), Status.deleteMany({}), testEnv.Team.deleteMany({})]);
         await Status.create({ _id: 'receipt-printer', deviceKeyHash: printer.hashKey(key) });
     });
 
@@ -199,10 +201,136 @@ describe('receipt printer Socket.IO', function () {
 
     it('marks unfinished jobs uncertain on server startup', async function () {
         const job = await Job.create({ type: 'text', payload: { lines: [] }, status: 'printing' });
+        const sensitive = await Job.create({ type: 'receipt', payload: { secret: 'ABC123' }, status: 'printing', sensitive: true });
         const newServer = http.createServer();
         const newIo = new Server(newServer);
         await printer.initializeReceiptPrinterSocket(newIo);
         assert.strictEqual((await Job.findById(job.id)).status, 'uncertain');
+        const recovered = await Job.findById(sensitive.id).lean();
+        assert.strictEqual(recovered.status, 'uncertain');
+        assert.deepStrictEqual(recovered.payload, { redacted: true });
         await new Promise(resolve => newIo.close(resolve));
+    });
+
+    it('restricts team printing to admins while the printer is connected', async function () {
+        const team = await testEnv.Team.create({ name: 'Team A' });
+        const request = cookie => fetch(base + '/team/print-receipts', {
+            method: 'POST',
+            headers: { ...(cookie ? { Cookie: cookie } : {}), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ teamId: team.id, kind: 'name' }),
+            redirect: 'manual'
+        });
+        assert.strictEqual((await request()).status, 401);
+        assert.strictEqual((await request(testEnv.adminCookie('user'))).status, 403);
+        assert.strictEqual((await request(testEnv.adminCookie())).status, 409);
+        assert.strictEqual(await Job.countDocuments(), 0);
+        assert.strictEqual((await fetch(base + '/receipt-printer/connection', { redirect: 'manual' })).status, 401);
+    });
+
+    it('creates a separate validated name receipt for each team', async function () {
+        await testEnv.Team.insertMany([{ name: 'A & <B>', group: 'A' }, { name: 'Zweite', group: 'B' }]);
+        const device = await connect(base);
+        await device.next('printer-connected');
+        const request = body => fetch(base + '/team/print-receipts', {
+            method: 'POST',
+            headers: { Cookie: testEnv.adminCookie(), 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const connection = await (await fetch(base + '/receipt-printer/connection', {
+            headers: { Cookie: testEnv.adminCookie() }
+        })).json();
+        assert.deepStrictEqual(connection, { online: true, ready: false });
+        const response = await request({ teamId: 'all', kind: 'name' });
+        assert.strictEqual(response.status, 201);
+        assert.strictEqual((await response.json()).count, 2);
+        const jobs = await Job.find().lean();
+        assert.strictEqual(jobs.length, 2);
+        const first = jobs.find(job => job.payload.blocks.some(block => block.text === 'A & <B>'));
+        assert.ok(first);
+        assert.strictEqual(first.payload.cutmode, 'partial');
+        assert.strictEqual(first.payload.blocks[0].id, '&&');
+        assert.deepStrictEqual(first.payload.blocks[1], { type: 'feed', lines: 1 });
+        assert.strictEqual(first.payload.blocks[2].size, 2);
+        assert.deepStrictEqual(first.payload.blocks[3], { type: 'feed', lines: 5 });
+
+        device.event('printer-ready', { ready: true });
+        const receivedNames = [];
+        for (let i = 0; i < 2; i++) {
+            const delivered = await device.next('printer-job');
+            receivedNames.push(delivered.payload.blocks[2].text);
+            device.event('printer-result', { id: delivered.id, success: true, message: 'ok' });
+            await device.next('printer-result-ack');
+        }
+        assert.deepStrictEqual(receivedNames.sort(), ['A & <B>', 'Zweite']);
+
+        const selected = await testEnv.Team.findOne({ name: 'Zweite' });
+        assert.strictEqual((await request({ teamId: selected.id, kind: 'name' })).status, 201);
+        const single = await device.next('printer-job');
+        assert.strictEqual(single.payload.blocks[2].text, 'Zweite');
+        device.event('printer-result', { id: single.id, success: true, message: 'ok' });
+        await device.next('printer-result-ack');
+
+        assert.strictEqual((await request({ teamId: 'all', kind: 'accessCode' })).status, 400);
+        assert.strictEqual((await request({ teamId: 'bad-id', kind: 'name' })).status, 400);
+        assert.strictEqual((await request({ teamId: 'a'.repeat(24), kind: 'name' })).status, 404);
+        await Job.deleteMany({});
+        await testEnv.Team.create({ name: 'Ungültig 🏆', group: 'C' });
+        const invalid = await request({ teamId: 'all', kind: 'name' });
+        assert.strictEqual(invalid.status, 400);
+        assert.match((await invalid.json()).error, /nicht unterstützte Zeichen/);
+        assert.strictEqual(await Job.countDocuments(), 0);
+        device.close();
+        await testEnv.waitFor(() => !printer.printerConnection().online);
+    });
+
+    it('prints one access code without exposing it in the overview and removes it after confirmation', async function () {
+        const team = await testEnv.Team.create({ name: 'Team & Co', accessCode: 'ABC123' });
+        const missing = await testEnv.Team.create({ name: 'Ohne Code', accessCodeHash: 'unrecoverable' });
+        const device = await connect(base);
+        await device.next('printer-connected');
+        const request = teamId => fetch(base + '/team/print-receipts', {
+            method: 'POST',
+            headers: { Cookie: testEnv.adminCookie(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({ teamId, kind: 'accessCode' })
+        });
+        assert.strictEqual((await request(missing.id)).status, 400);
+        assert.strictEqual(await Job.countDocuments(), 0);
+        assert.strictEqual((await request(team.id)).status, 201);
+        const overview = await (await fetch(base + '/receipt-printer/status', {
+            headers: { Cookie: testEnv.adminCookie() }
+        })).text();
+        assert.ok(!overview.includes('ABC123'));
+        assert.ok(overview.includes('[Team-Zugangscode]'));
+
+        device.event('printer-ready', { ready: true });
+        const job = await device.next('printer-job');
+        assert.strictEqual(job.payload.blocks[0].id, '&&');
+        assert.ok(job.payload.blocks.some(block => block.text === 'Budeturnier 2027'));
+        assert.ok(job.payload.blocks.some(block => block.text === 'Team & Co'));
+        assert.ok(job.payload.blocks.some(block => block.text === 'ABC123'));
+        assert.strictEqual(job.payload.blocks[job.payload.blocks.length - 1].id, '##');
+        device.event('printer-result', { id: job.id, success: true, message: 'ok' });
+        await device.next('printer-result-ack');
+        const stored = await Job.findById(job.id).lean();
+        assert.strictEqual(stored.status, 'completed');
+        assert.deepStrictEqual(stored.payload, { redacted: true });
+        device.close();
+        await testEnv.waitFor(() => !printer.printerConnection().online);
+    });
+
+    it('removes a sensitive payload when a delivery becomes uncertain', async function () {
+        const device = await connect(base);
+        await device.next('printer-connected');
+        const job = await Job.create({ type: 'receipt', payload: { secret: 'ABC123' }, sensitive: true });
+        device.event('printer-ready', { ready: true });
+        await device.next('printer-job');
+        device.close();
+        await testEnv.waitFor(async () => {
+            const stored = await Job.findById(job.id).lean();
+            return stored.status === 'uncertain' && stored.payload.redacted;
+        });
+        const stored = await Job.findById(job.id).lean();
+        assert.strictEqual(stored.status, 'uncertain');
+        assert.deepStrictEqual(stored.payload, { redacted: true });
     });
 });
