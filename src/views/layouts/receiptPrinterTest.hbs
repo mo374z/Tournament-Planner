@@ -91,8 +91,11 @@
                 <li>Ein Bon beginnt mit <code>&lt;receipt&gt;</code> und endet mit <code>&lt;/receipt&gt;</code>. Optional: <code>cut="partial"</code>, <code>"full"</code> oder <code>"none"</code>.</li>
                 <li><code>&lt;text align="center" size="2" bold="true" underline="false"&gt;Text&lt;/text&gt;</code>: Ausrichtung <code>left</code>, <code>center</code> oder <code>right</code>; Größe 1–8. Zeilenumbrüche sind erlaubt.</li>
                 <li><code>&lt;logo id="##" scale="1x1" align="center" /&gt;</code>: eine bereits im Drucker gespeicherte zweistellige Logo-ID; Skalierung 1x1, 1x2, 2x1 oder 2x2.</li>
+                <li><code>&lt;qr align="center" size="6" ec="M"&gt;https://example.com&lt;/qr&gt;</code>: QR-Code, Größe 1–16, Fehlerkorrektur L, M, Q oder H; höchstens 500 UTF-8-Bytes.</li>
+                <li><code>&lt;barcode align="center" width="2" height="80"&gt;123456&lt;/barcode&gt;</code>: Code 128, Breite 2–6, Höhe 1–255, höchstens 80 druckbare ASCII-Zeichen.</li>
                 <li><code>&lt;feed lines="1" /&gt;</code>: 1–10 Leerzeilen. Sonderzeichen im Text: <code>&amp;amp;</code> für &amp; und <code>&amp;lt;</code> für &lt;.</li>
                 <li>Text unterstützt ASCII, deutsche Umlaute, ß und €. Unbekannte Elemente und Attribute werden abgelehnt.</li>
+                <li>Lange oder groß skalierte Codes passen möglicherweise nicht auf die Papierbreite. Ein gesendeter Druckbefehl bestätigt nicht, dass der Code lesbar gedruckt wurde.</li>
             </ul>
         </div>
     </section>

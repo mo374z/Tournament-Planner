@@ -143,7 +143,7 @@ describe('receipt printer Socket.IO', function () {
             headers: { Cookie: testEnv.adminCookie(), 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 type: 'receipt',
-                markup: '<receipt><text size="2">Überschrift</text><logo id="##" scale="1x1"/></receipt>'
+                markup: '<receipt><text size="2">Überschrift</text><logo id="##" scale="1x1"/><qr>https://example.com?a=1&amp;b=2</qr><barcode>12345</barcode></receipt>'
             })
         });
         assert.strictEqual(response.status, 201);
@@ -151,9 +151,11 @@ describe('receipt printer Socket.IO', function () {
         const job = await device.next('printer-job');
         assert.strictEqual(job.id, submitted.id);
         assert.strictEqual(job.type, 'receipt');
-        assert.strictEqual(job.payload.version, 1);
+        assert.strictEqual(job.payload.version, 2);
         assert.strictEqual(job.payload.blocks[0].text, 'Überschrift');
         assert.strictEqual(job.payload.blocks[1].id, '##');
+        assert.strictEqual(job.payload.blocks[2].data, 'https://example.com?a=1&b=2');
+        assert.strictEqual(job.payload.blocks[3].data, '12345');
         device.event('printer-result', { id: job.id, success: true, message: 'ok' });
         await device.next('printer-result-ack');
         device.close();

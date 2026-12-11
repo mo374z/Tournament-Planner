@@ -47,6 +47,8 @@ function jobSummary(job) {
         return job.payload.blocks.map(block => {
             if (block.type === 'text') return block.text;
             if (block.type === 'logo') return `[Logo ${block.id}]`;
+            if (block.type === 'qr') return `[QR-Code: ${block.data}]`;
+            if (block.type === 'barcode') return `[Barcode: ${block.data}]`;
             return `[Vorschub ${block.lines}]`;
         }).join('\n');
     }

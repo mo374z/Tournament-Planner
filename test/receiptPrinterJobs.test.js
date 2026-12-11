@@ -52,6 +52,39 @@ describe('receipt markup', function () {
             markup: `<receipt>${'<feed />'.repeat(61)}</receipt>`
         }), /60/);
     });
+
+    it('parses QR and Code 128 blocks in order with escaped content and explicit formatting', function () {
+        const job = createReceiptPrinterPayload('receipt', {
+            markup: '<receipt><text>Bon</text><qr size="8" ec="Q" align="left">https://example.com/?a=1&amp;b=2</qr><barcode width="3" height="120" align="right">ABC{123</barcode></receipt>'
+        });
+        assert.strictEqual(job.payload.version, 2);
+        assert.deepStrictEqual(job.payload.blocks.slice(1), [
+            { type: 'qr', data: 'https://example.com/?a=1&b=2', align: 'left', size: 8, ec: 'Q' },
+            { type: 'barcode', data: 'ABC{123', align: 'right', width: 3, height: 120 }
+        ]);
+    });
+
+    it('validates QR and barcode contents, options, and limits', function () {
+        const parse = markup => createReceiptPrinterPayload('receipt', { markup });
+        const defaults = parse('<receipt><qr>abc</qr><barcode>123</barcode></receipt>');
+        assert.deepStrictEqual(defaults.payload.blocks, [
+            { type: 'qr', data: 'abc', align: 'center', size: 6, ec: 'M' },
+            { type: 'barcode', data: '123', align: 'center', width: 2, height: 80 }
+        ]);
+        assert.doesNotThrow(() => parse(`<receipt><qr>${'ä'.repeat(250)}</qr></receipt>`));
+        const invalid = [
+            '<receipt><qr> </qr></receipt>',
+            '<receipt><qr size="17">x</qr></receipt>',
+            '<receipt><qr ec="X">x</qr></receipt>',
+            `<receipt><qr>${'ä'.repeat(251)}</qr></receipt>`,
+            '<receipt><barcode>ä</barcode></receipt>',
+            '<receipt><barcode width="1">123</barcode></receipt>',
+            '<receipt><barcode height="256">123</barcode></receipt>',
+            `<receipt><barcode>${'1'.repeat(81)}</barcode></receipt>`,
+            `<receipt>${('<qr>' + '€'.repeat(166) + '</qr>').repeat(30)}</receipt>`
+        ];
+        for (const markup of invalid) assert.throws(() => parse(markup), TypeError, markup.slice(0, 100));
+    });
 });
 
 describe('receipt printer test job payloads', function () {

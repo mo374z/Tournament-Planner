@@ -109,6 +109,14 @@ describe('receipt printer controller', function () {
         assert.strictEqual(await ReceiptPrinterJob.countDocuments(), 1);
     });
 
+    it('shows QR and barcode contents in the job overview', async function () {
+        const markup = '<receipt><qr>https://example.com</qr><barcode>12345</barcode></receipt>';
+        const response = await admin('POST', '/receipt-printer/jobs', { type: 'receipt', markup });
+        assert.strictEqual(response.status, 201);
+        const status = await (await admin('GET', '/receipt-printer/status')).json();
+        assert.strictEqual(status.jobs[0].summary, '[QR-Code: https://example.com]\n[Barcode: 12345]');
+    });
+
     it('lets only admins delete finished jobs without affecting the queue or uncertain jobs', async function () {
         const statuses = ['queued', 'queued', 'printing', 'completed', 'failed', 'uncertain'];
         await ReceiptPrinterJob.insertMany(statuses.map(status => ({

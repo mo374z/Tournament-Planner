@@ -41,13 +41,17 @@ Auf der Testseite können Bons als XML-artige Syntax eingegeben werden:
   <text align="center" size="2" bold="true">Budeturnier</text>
   <text>Willkommen &amp; viel Spaß!</text>
   <logo id="##" scale="1x1" align="center" />
+  <qr align="center" size="6" ec="M">https://example.com</qr>
+  <barcode align="center" width="2" height="80">123456</barcode>
   <feed lines="1" />
 </receipt>
 ```
 
 `receipt` akzeptiert `cut="partial"`, `"full"` oder `"none"`. `text` akzeptiert `align="left|center|right"`, `size="1"` bis `"8"`, `bold="true|false"` und `underline="true|false"`. `logo` druckt eine bereits im Drucker gespeicherte zweistellige ASCII-ID mit `scale="1x1|1x2|2x1|2x2"` und optionaler Ausrichtung. `feed` schiebt 1–10 Zeilen vor. Die Größe ist jeweils Breite und Höhe; normale Zeilenumbrüche innerhalb eines Textblocks werden gedruckt. Es ist kein allgemeines HTML/CSS.
 
-Text unterstützt ASCII, deutsche Umlaute, ß, € und Zeilenumbrüche. XML-Sonderzeichen müssen maskiert werden (z. B. `&amp;` für `&`); dynamische Werte müssen vor dem Einfügen ebenfalls XML-maskiert werden. Höchstens 60 Blöcke, 2000 Textzeichen und 6000 Zeichen Syntax sind erlaubt. Ein nicht vorhandenes Logo kann vom ESP nicht erkannt werden: „erfolgreich gesendet“ bestätigt nur die Übertragung an den Drucker.
+`qr` enthält den QR-Code-Inhalt (höchstens 500 UTF-8-Bytes) und unterstützt `align`, `size="1"` bis `"16"` und Fehlerkorrektur `ec="L|M|Q|H"`; Standard: zentriert, Größe 6 und M. `barcode` druckt Code 128 mit bis zu 80 druckbaren ASCII-Zeichen; Attribute sind `align`, `width="2"` bis `"6"` und `height="1"` bis `"255"` (Standard: zentriert, 2 und 80). Führende und abschließende Leerzeichen im Code-Inhalt werden entfernt. Lange oder groß skalierte Codes passen möglicherweise nicht auf die Papierbreite; die erfolgreiche Übertragung bestätigt keinen lesbaren Ausdruck.
+
+Text unterstützt ASCII, deutsche Umlaute, ß, € und Zeilenumbrüche. XML-Sonderzeichen müssen maskiert werden (z. B. `&amp;` für `&`); dynamische Werte müssen vor dem Einfügen ebenfalls XML-maskiert werden. Höchstens 60 Blöcke, 2000 Textzeichen, 6000 Zeichen Syntax und 12000 UTF-8-Bytes im übertragenen Bon sind erlaubt. Ein nicht vorhandenes Logo kann vom ESP nicht erkannt werden: „erfolgreich gesendet“ bestätigt nur die Übertragung an den Drucker.
 
 Andere Controller können denselben Parser verwenden und den Auftrag über die vorhandene Warteschlange zustellen:
 
@@ -59,7 +63,7 @@ await mongoose.model('ReceiptPrinterJob').create(job);
 printerSocket.dispatch();
 ```
 
-Das Markup wird serverseitig geprüft und als versioniertes Protokoll aus Text-, Logo- und Vorschubblöcken übertragen. Dafür muss die passende ESP-Firmware installiert sein.
+Das Markup wird serverseitig geprüft und als versioniertes Protokoll aus Text-, Logo-, Vorschub-, QR- und Barcode-Blöcken übertragen. Bons mit QR- oder Barcode-Blöcken verwenden Protokollversion 2 und benötigen die passende ESP-Firmware.
 
 Es ist keine Serverkonfiguration nötig: Auf der Seite erzeugt ein Administrator per Button einen Geräte-Schlüssel (wird nur einmal angezeigt, in der Datenbank liegt nur der Hash). Dieser Schlüssel wird in die lokale ESP32-Datei `include/receipt_printer_config.h` eingetragen. Die Firmware-Konfiguration und WLAN-/Serverhinweise stehen in der README des ESP32-Projekts. Für HTTPS muss dort auch das CA-Zertifikat des Servers hinterlegt werden. Eine HTTP-Adresse sollte nur zum lokalen Test im vertrauenswürdigen WLAN verwendet werden.
 

@@ -3,6 +3,7 @@ const { SaxesParser } = require('saxes');
 const MAX_MARKUP_LENGTH = 6000;
 const MAX_BLOCKS = 60;
 const MAX_TEXT_LENGTH = 2000;
+const MAX_PROTOCOL_BYTES = 12000;
 
 function parseReceiptMarkup(markup) {
     if (typeof markup !== 'string' || !markup.trim()) throw new TypeError('Bon-Syntax fehlt.');
@@ -12,6 +13,7 @@ function parseReceiptMarkup(markup) {
     const stack = [];
     let cutmode = 'partial';
     let textBlock;
+    let codeBlock;
     let textLength = 0;
     const parser = new SaxesParser();
 
@@ -33,6 +35,14 @@ function parseReceiptMarkup(markup) {
         blocks.push(block);
     }
 
+    function integer(value, label, defaultValue, min, max) {
+        if (value === undefined) return defaultValue;
+        if (!/^[1-9]\d*$/.test(value) || Number(value) < min || Number(value) > max) {
+            throw new TypeError(`Ungültiger Wert für ${label}: "${value}".`);
+        }
+        return Number(value);
+    }
+
     parser.on('doctype', () => { throw new TypeError('DOCTYPE ist in der Bon-Syntax nicht erlaubt.'); });
     parser.on('opentag', tag => {
         const parent = stack[stack.length - 1];
@@ -49,6 +59,24 @@ function parseReceiptMarkup(markup) {
                 bold: choice(attrs.bold, ['true', 'false'], 'bold', 'false') === 'true',
                 underline: choice(attrs.underline, ['true', 'false'], 'underline', 'false') === 'true'
             };
+        } else if (parent === 'receipt' && (tag.name === 'qr' || tag.name === 'barcode')) {
+            if (tag.name === 'qr') {
+                const attrs = attributes(tag, ['align', 'size', 'ec']);
+                codeBlock = {
+                    type: 'qr', data: '',
+                    align: choice(attrs.align, ['left', 'center', 'right'], 'align', 'center'),
+                    size: integer(attrs.size, 'size', 6, 1, 16),
+                    ec: choice(attrs.ec, ['L', 'M', 'Q', 'H'], 'ec', 'M')
+                };
+            } else {
+                const attrs = attributes(tag, ['align', 'width', 'height']);
+                codeBlock = {
+                    type: 'barcode', data: '',
+                    align: choice(attrs.align, ['left', 'center', 'right'], 'align', 'center'),
+                    width: integer(attrs.width, 'width', 2, 2, 6),
+                    height: integer(attrs.height, 'height', 80, 1, 255)
+                };
+            }
         } else if (parent === 'receipt' && tag.name === 'logo') {
             const attrs = attributes(tag, ['id', 'scale', 'align']);
             if (typeof attrs.id !== 'string' || !/^[\x20-\x7e]{2}$/.test(attrs.id)) {
@@ -78,8 +106,10 @@ function parseReceiptMarkup(markup) {
             if (!/^[\x20-\x7e\näöüÄÖÜß€]*$/.test(value)) {
                 throw new TypeError('Text enthält nicht unterstützte Zeichen. Erlaubt sind ASCII, deutsche Umlaute, ß, € und Zeilenumbrüche.');
             }
+        } else if (stack[stack.length - 1] === 'qr' || stack[stack.length - 1] === 'barcode') {
+            codeBlock.data += value;
         } else if (value.trim()) {
-            throw new TypeError('Text muss innerhalb eines <text>-Elements stehen.');
+            throw new TypeError('Inhalt muss innerhalb von <text>, <qr> oder <barcode> stehen.');
         }
     }
     parser.on('text', onText);
@@ -89,6 +119,18 @@ function parseReceiptMarkup(markup) {
             if (!textBlock.text.trim()) throw new TypeError('Ein Textblock darf nicht leer sein.');
             add(textBlock);
             textBlock = undefined;
+        } else if (tag.name === 'qr' || tag.name === 'barcode') {
+            codeBlock.data = codeBlock.data.trim();
+            if (!codeBlock.data) throw new TypeError(`${tag.name === 'qr' ? 'QR-Code' : 'Barcode'} darf nicht leer sein.`);
+            if (tag.name === 'qr' && Buffer.byteLength(codeBlock.data, 'utf8') > 500) {
+                throw new TypeError('QR-Code darf höchstens 500 UTF-8-Bytes enthalten.');
+            }
+            if (tag.name === 'barcode' &&
+                (codeBlock.data.length > 80 || !/^[\x20-\x7e]+$/.test(codeBlock.data))) {
+                throw new TypeError('Barcode darf höchstens 80 druckbare ASCII-Zeichen enthalten.');
+            }
+            add(codeBlock);
+            codeBlock = undefined;
         }
         stack.pop();
     });
@@ -100,7 +142,12 @@ function parseReceiptMarkup(markup) {
         throw new TypeError(`Ungültige Bon-Syntax: ${error.message}`);
     }
     if (!blocks.length) throw new TypeError('Der Bon muss mindestens einen Block enthalten.');
-    return { version: 1, blocks, cutmode };
+    const version = blocks.some(block => block.type === 'qr' || block.type === 'barcode') ? 2 : 1;
+    const payload = { version, blocks, cutmode };
+    if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > MAX_PROTOCOL_BYTES) {
+        throw new TypeError('Der Bon ist für die Übertragung zu groß (höchstens 12000 UTF-8-Bytes).');
+    }
+    return payload;
 }
 
 module.exports = { parseReceiptMarkup };
