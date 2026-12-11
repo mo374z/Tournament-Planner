@@ -90,6 +90,9 @@ const io = socketIo(server, {
 
 // Make io globally available for other controllers
 global.io = io;
+require('../services/receiptPrinterSocket').initializeReceiptPrinterSocket(io).catch(error => {
+  console.error('Receipt-Printer-Socket konnte nicht initialisiert werden:', error);
+});
 
 app.use(cors());
 

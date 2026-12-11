@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const { commonMiddleware } = require('../middleware/auth');
 const { createReceiptPrinterPayload } = require('../services/receiptPrinterJobs');
 require('../models/ReceiptPrinter');
+const printerSocket = require('../services/receiptPrinterSocket');
 
 const ReceiptPrinterJob = mongoose.model('ReceiptPrinterJob');
 const ReceiptPrinterStatus = mongoose.model('ReceiptPrinterStatus');
@@ -14,9 +15,7 @@ const deviceRouter = express.Router();
 
 commonMiddleware(adminRouter, ['admin']);
 
-function hashKey(key) {
-    return crypto.createHash('sha256').update(key).digest('hex');
-}
+const { hashKey } = printerSocket;
 
 // The key is generated on the website and only its hash is stored, so no server configuration is needed
 async function verifyDeviceKey(req, res, next) {
@@ -68,10 +67,12 @@ async function loadOverview() {
         ReceiptPrinterStatus.findById(STATUS_ID).lean(),
         ReceiptPrinterJob.find({}).sort({ createdAt: -1 }).limit(20).lean()
     ]);
-    const online = !!printer && !!printer.lastSeenAt && Date.now() - printer.lastSeenAt.getTime() < ONLINE_TIMEOUT_MS;
+    const connection = printerSocket.printerConnection();
+    const legacyOnline = !!printer && !!printer.lastSeenAt && Date.now() - printer.lastSeenAt.getTime() < ONLINE_TIMEOUT_MS;
+    const online = connection.online || legacyOnline;
     return {
         online,
-        ready: online && printer.ready,
+        ready: connection.online ? connection.ready : legacyOnline && printer.ready,
         deviceKeyConfigured: !!printer && !!printer.deviceKeyHash,
         deviceKeyCreatedAt: printer && printer.deviceKeyCreatedAt
             ? printer.deviceKeyCreatedAt.toLocaleString('de-DE', { timeZone: 'Europe/Berlin' })
@@ -108,6 +109,7 @@ adminRouter.get('/status', async (req, res) => {
 adminRouter.post('/jobs', async (req, res) => {
     try {
         const job = await ReceiptPrinterJob.create(createReceiptPrinterPayload(req.body.type, req.body));
+        printerSocket.dispatch();
         res.status(201).json({ id: job._id.toString(), status: job.status });
     } catch (error) {
         if (error instanceof TypeError) {
@@ -125,6 +127,7 @@ adminRouter.post('/device-key', async (req, res) => {
         await ReceiptPrinterStatus.findByIdAndUpdate(STATUS_ID, {
             $set: { deviceKeyHash: hashKey(key), deviceKeyCreatedAt: new Date() }
         }, { upsert: true, setDefaultsOnInsert: true });
+        printerSocket.disconnectPrinter();
         res.json({ key });
     } catch (error) {
         console.error('Geräte-Schlüssel konnte nicht erzeugt werden:', error);
@@ -168,7 +171,7 @@ deviceRouter.post('/jobs/:id/result', async (req, res) => {
 
     try {
         const job = await ReceiptPrinterJob.findOneAndUpdate(
-            { _id: req.params.id, status: 'printing' },
+            { _id: req.params.id, status: { $in: ['printing', 'uncertain'] } },
             {
                 $set: {
                     status: req.body.success ? 'completed' : 'failed',

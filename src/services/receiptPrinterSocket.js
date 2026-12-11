@@ -1,0 +1,154 @@
+const crypto = require('crypto');
+const mongoose = require('mongoose');
+require('../models/ReceiptPrinter');
+
+const Job = mongoose.model('ReceiptPrinterJob');
+const Status = mongoose.model('ReceiptPrinterStatus');
+const STATUS_ID = 'receipt-printer';
+let namespace;
+let active;
+
+function hashKey(key) {
+    return crypto.createHash('sha256').update(key).digest('hex');
+}
+
+async function initializeReceiptPrinterSocket(io) {
+    namespace = io.of('/receipt-printer');
+    const recovery = Job.updateMany(
+        { status: 'printing' },
+        { $set: { status: 'uncertain', message: 'Server neu gestartet; Druckergebnis unklar.' } }
+    ).exec();
+
+    namespace.use(async (socket, next) => {
+        try {
+            await recovery;
+            const key = socket.handshake.auth && socket.handshake.auth.key;
+            if (typeof key !== 'string' || key.length !== 48) return next(new Error('Geräteschlüssel ungültig'));
+            const status = await Status.findById(STATUS_ID).lean();
+            const expected = status && status.deviceKeyHash;
+            const actual = hashKey(key);
+            if (!expected || expected.length !== actual.length ||
+                !crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expected))) {
+                return next(new Error('Geräteschlüssel ungültig'));
+            }
+            next();
+        } catch (error) {
+            console.error('Receipt-Printer-Anmeldung fehlgeschlagen:', error);
+            next(new Error('Druckeranmeldung fehlgeschlagen'));
+        }
+    });
+
+    namespace.on('connection', socket => {
+        if (active && active.connected) {
+            console.log('[Receipt-Printer] Neue Verbindung ersetzt die bisherige.');
+            active.disconnect(true);
+        }
+        active = socket;
+        socket.data.ready = false;
+        socket.data.busy = false;
+        socket.data.claiming = false;
+        socket.emit('printer-connected');
+        console.log('[Receipt-Printer] ESP32 verbunden.');
+        Status.updateOne({ _id: STATUS_ID }, { $unset: { lastSeenAt: 1 } }).catch(error => {
+            console.error('Receipt-Printer-Status konnte nicht aktualisiert werden:', error);
+        });
+
+        socket.on('printer-ready', data => {
+            if (!data || typeof data.ready !== 'boolean') return;
+            socket.data.ready = data.ready;
+            dispatch(socket);
+        });
+
+        socket.on('printer-result', async data => {
+            if (!data || !mongoose.isValidObjectId(data.id) || typeof data.success !== 'boolean' ||
+                typeof data.message !== 'string') {
+                socket.emit('printer-error', { message: 'Ungültiges Druckergebnis.' });
+                return;
+            }
+            try {
+                const status = data.success ? 'completed' : 'failed';
+                let job = await Job.findOneAndUpdate(
+                    { _id: data.id, status: { $in: ['printing', 'uncertain'] } },
+                    { $set: { status, message: data.message.slice(0, 300), finishedAt: new Date() } },
+                    { returnDocument: 'after' }
+                );
+                if (!job) job = await Job.findOne({ _id: data.id, status });
+                if (!job) {
+                    socket.emit('printer-error', { message: 'Druckergebnis konnte keinem Auftrag zugeordnet werden.' });
+                    return;
+                }
+                socket.emit('printer-result-ack', { id: data.id });
+                if (!socket.data.jobId || socket.data.jobId.toString() === data.id) {
+                    socket.data.busy = false;
+                    socket.data.jobId = undefined;
+                }
+                dispatch(socket);
+            } catch (error) {
+                console.error('Receipt-Printer-Ergebnis konnte nicht gespeichert werden:', error);
+                socket.emit('printer-error', { message: 'Druckergebnis konnte nicht gespeichert werden; erneuter Versuch folgt.' });
+            }
+        });
+
+        socket.on('disconnect', async () => {
+            if (active === socket) active = undefined;
+            console.log('[Receipt-Printer] ESP32 getrennt.');
+            try {
+                if (socket.data.jobId) await markUncertain(socket.data.jobId);
+            } catch (error) {
+                console.error('Receipt-Printer-Auftragsstatus konnte nicht aktualisiert werden:', error);
+            }
+        });
+    });
+
+    await recovery;
+}
+
+async function markUncertain(id) {
+    await Job.updateOne(
+        { _id: id, status: 'printing' },
+        { $set: { status: 'uncertain', message: 'Verbindung unterbrochen; Druckergebnis unklar.' } }
+    );
+}
+
+async function dispatch(socket = active) {
+    if (!socket || !socket.connected || !socket.data.ready || socket.data.busy) return;
+    if (socket.data.claiming) {
+        socket.data.wake = true;
+        return;
+    }
+    socket.data.claiming = true;
+    try {
+        const job = await Job.findOneAndUpdate(
+            { status: 'queued' },
+            { $set: { status: 'printing', startedAt: new Date() } },
+            { sort: { createdAt: 1 }, returnDocument: 'after' }
+        ).lean();
+        if (!job) return;
+        socket.data.jobId = job._id;
+        socket.data.busy = true;
+        if (!socket.connected) {
+            await markUncertain(job._id);
+            return;
+        }
+        socket.emit('printer-job', { id: job._id.toString(), type: job.type, payload: job.payload });
+    } catch (error) {
+        console.error('Receipt-Printer-Auftrag konnte nicht zugestellt werden:', error);
+        if (socket.connected) socket.emit('printer-error', { message: 'Auftrag konnte nicht zugestellt werden.' });
+    } finally {
+        socket.data.claiming = false;
+        if (socket.data.wake) {
+            socket.data.wake = false;
+            dispatch(socket);
+        }
+    }
+}
+
+function disconnectPrinter() {
+    if (active) active.disconnect(true);
+}
+
+function printerConnection() {
+    return { online: !!active && active.connected, ready: !!active && active.connected && active.data.ready };
+}
+
+module.exports = { initializeReceiptPrinterSocket, dispatch, disconnectPrinter, printerConnection, hashKey };
