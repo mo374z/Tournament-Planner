@@ -6,7 +6,7 @@ function escapeXml(value) {
     })[character]);
 }
 
-function createTeamReceiptJob(team, kind) {
+function createTeamReceiptJob(team, kind, origin) {
     if (typeof team.name !== 'string' || !team.name.trim()) {
         throw new TypeError('Ein Team hat keinen gültigen Namen.');
     }
@@ -23,12 +23,28 @@ function createTeamReceiptJob(team, kind) {
         if (typeof team.accessCode !== 'string' || !team.accessCode.trim()) {
             throw new TypeError(`Für das Team „${team.name}“ ist kein druckbarer Zugangscode gespeichert.`);
         }
+        if (typeof origin !== 'string') {
+            throw new TypeError('Die Serveradresse für den MyTeam-QR-Code ist ungültig.');
+        }
+        let serverUrl;
+        try {
+            serverUrl = new URL(origin);
+        } catch (error) {
+            throw new TypeError('Die Serveradresse für den MyTeam-QR-Code ist ungültig.');
+        }
+        if (!['http:', 'https:'].includes(serverUrl.protocol) || serverUrl.origin !== origin) {
+            throw new TypeError('Die Serveradresse für den MyTeam-QR-Code ist ungültig.');
+        }
+        const loginUrl = `${serverUrl.origin}/myteam/login`;
         markup = `<receipt>
             <logo id="&amp;&amp;" scale="1x1" align="center" />
             <text align="center" size="2" bold="true">Budeturnier 2027</text>
             <feed lines="1" />
             <text align="center" size="2" bold="true">${name}</text>
-            <text align="center">Zugangscode</text>
+            <feed lines="1" />
+            <text align="center">MyTeam Seite:</text>
+            <qr align="center">${escapeXml(loginUrl)}</qr>
+            <text align="center">Zugangscode:</text>
             <text align="center" size="2" bold="true">${escapeXml(team.accessCode)}</text>
             <logo id="##" scale="1x1" align="center" />
         </receipt>`;

@@ -254,7 +254,7 @@ router.post('/saveLogoPosition', async (req, res) => {
 });
 
 router.post("/print-receipts", async (req, res) => {
-  const { teamId, kind } = req.body || {};
+  const { teamId, kind, origin } = req.body || {};
   if ((kind !== 'name' && kind !== 'accessCode') ||
       typeof teamId !== 'string' ||
       (teamId !== 'all' && !/^[0-9a-f]{24}$/i.test(teamId)) ||
@@ -272,7 +272,7 @@ router.post("/print-receipts", async (req, res) => {
 
     let jobs;
     try {
-      jobs = teams.map(team => createTeamReceiptJob(team, kind));
+      jobs = teams.map(team => createTeamReceiptJob(team, kind, origin));
     } catch (error) {
       if (error instanceof TypeError) return res.status(400).json({ error: error.message });
       throw error;

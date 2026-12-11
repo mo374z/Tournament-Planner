@@ -288,12 +288,16 @@ describe('receipt printer Socket.IO', function () {
         const missing = await testEnv.Team.create({ name: 'Ohne Code', accessCodeHash: 'unrecoverable' });
         const device = await connect(base);
         await device.next('printer-connected');
-        const request = teamId => fetch(base + '/team/print-receipts', {
+        const request = (teamId, origin = 'https://tournament-planner.tailbf3b50.ts.net') => fetch(base + '/team/print-receipts', {
             method: 'POST',
             headers: { Cookie: testEnv.adminCookie(), 'Content-Type': 'application/json' },
-            body: JSON.stringify({ teamId, kind: 'accessCode' })
+            body: JSON.stringify({ teamId, kind: 'accessCode', origin })
         });
         assert.strictEqual((await request(missing.id)).status, 400);
+        assert.strictEqual(await Job.countDocuments(), 0);
+        for (const invalid of ['', 'javascript:alert(1)', 'https://example.com/path', 'https://user:pass@example.com']) {
+            assert.strictEqual((await request(team.id, invalid)).status, 400);
+        }
         assert.strictEqual(await Job.countDocuments(), 0);
         assert.strictEqual((await request(team.id)).status, 201);
         const overview = await (await fetch(base + '/receipt-printer/status', {
@@ -306,9 +310,17 @@ describe('receipt printer Socket.IO', function () {
         const job = await device.next('printer-job');
         assert.strictEqual(job.payload.blocks[0].id, '&&');
         assert.ok(job.payload.blocks.some(block => block.text === 'Budeturnier 2027'));
-        assert.ok(job.payload.blocks.some(block => block.text === 'Team & Co'));
-        assert.ok(job.payload.blocks.some(block => block.text === 'ABC123'));
-        assert.strictEqual(job.payload.blocks[job.payload.blocks.length - 1].id, '##');
+        assert.strictEqual(job.payload.version, 2);
+        const teamIndex = job.payload.blocks.findIndex(block => block.text === 'Team & Co');
+        assert.ok(teamIndex >= 0);
+        assert.strictEqual(job.payload.blocks[teamIndex + 2].text, 'MyTeam Seite:');
+        assert.deepStrictEqual(job.payload.blocks[teamIndex + 3], {
+            type: 'qr', data: 'https://tournament-planner.tailbf3b50.ts.net/myteam/login',
+            align: 'center', size: 6, ec: 'M'
+        });
+        assert.strictEqual(job.payload.blocks[teamIndex + 4].text, 'Zugangscode:');
+        assert.strictEqual(job.payload.blocks[teamIndex + 5].text, 'ABC123');
+        assert.strictEqual(job.payload.blocks[teamIndex + 6].id, '##');
         device.event('printer-result', { id: job.id, success: true, message: 'ok' });
         await device.next('printer-result-ack');
         const stored = await Job.findById(job.id).lean();

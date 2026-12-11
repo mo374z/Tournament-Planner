@@ -32,6 +32,7 @@ describe('team receipt controls', function () {
         };
         vm.runInNewContext(script[1], {
             document: { getElementById: id => elements[id] },
+            window: { location: { origin: 'https://tournament-planner.tailbf3b50.ts.net' } },
             fetch, AbortController, setTimeout, clearTimeout,
             setInterval: handler => { interval = handler; }
         });
@@ -53,7 +54,11 @@ describe('team receipt controls', function () {
         selection.handlers.change();
         assert.strictEqual(code.disabled, false);
         await code.handlers.click();
-        assert.deepStrictEqual(submitted, { teamId: 'team-id', kind: 'accessCode' });
+        assert.deepStrictEqual(submitted, {
+            teamId: 'team-id',
+            kind: 'accessCode',
+            origin: 'https://tournament-planner.tailbf3b50.ts.net'
+        });
 
         connection = { online: false, ready: false };
         await new Promise(resolve => setImmediate(resolve));

@@ -244,7 +244,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const response = await fetchWithTimeout('/team/print-receipts', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ teamId: selection.value, kind })
+                body: JSON.stringify({ teamId: selection.value, kind, origin: window.location.origin })
             }, 15000);
             const result = await response.json();
             message.textContent = response.ok

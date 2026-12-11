@@ -1,5 +1,6 @@
 ﻿const assert = require('assert');
 const { createReceiptPrinterPayload } = require('../src/services/receiptPrinterJobs');
+const { createTeamReceiptJob } = require('../src/services/teamReceiptJobs');
 
 describe('receipt markup', function () {
     it('converts markup into ordered, versioned printer blocks', function () {
@@ -96,6 +97,20 @@ describe('receipt printer test job payloads', function () {
             [{ t: 'Turnier', b: false, u: false, g: false }]
         ]);
         assert.strictEqual(job.payload.cutmode, 'partial');
+    });
+
+    describe('team access code receipt', function () {
+        it('uses the supplied HTTP origin, including its port, for the MyTeam QR code', function () {
+            const job = createTeamReceiptJob({ name: 'Team A', accessCode: 'ABC123' }, 'accessCode', 'http://192.168.1.5:8080');
+            assert.strictEqual(job.payload.blocks.find(block => block.type === 'qr').data, 'http://192.168.1.5:8080/myteam/login');
+        });
+
+        it('requires a valid origin for an access code receipt', function () {
+            const team = { name: 'Team A', accessCode: 'ABC123' };
+            for (const origin of [undefined, null, '', 'ftp://example.com', 'https://example.com/path', 'https://example.com?x=1']) {
+                assert.throws(() => createTeamReceiptJob(team, 'accessCode', origin), /Serveradresse/);
+            }
+        });
     });
 
     it('rejects empty and unsupported printer jobs', function () {
