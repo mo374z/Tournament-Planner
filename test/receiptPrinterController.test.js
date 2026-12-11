@@ -93,4 +93,39 @@ describe('receipt printer controller', function () {
         const res = await admin('POST', '/receipt-printer/jobs', { type: 'text', text: ' ' });
         assert.strictEqual(res.status, 400);
     });
+
+    it('queues receipt markup and exposes its text and logo in the overview', async function () {
+        const markup = '<receipt><text size="2">Hallo</text><logo id="##" /></receipt>';
+        const response = await admin('POST', '/receipt-printer/jobs', { type: 'receipt', markup });
+        assert.strictEqual(response.status, 201);
+        const { id } = await response.json();
+        const job = await ReceiptPrinterJob.findById(id).lean();
+        assert.strictEqual(job.payload.version, 1);
+        assert.strictEqual(job.payload.blocks[1].id, '##');
+        const status = await (await admin('GET', '/receipt-printer/status')).json();
+        assert.strictEqual(status.jobs[0].summary, 'Hallo\n[Logo ##]');
+        const invalid = await admin('POST', '/receipt-printer/jobs', { type: 'receipt', markup: '<receipt><script /></receipt>' });
+        assert.strictEqual(invalid.status, 400);
+        assert.strictEqual(await ReceiptPrinterJob.countDocuments(), 1);
+    });
+
+    it('lets only admins delete finished jobs without affecting the queue or uncertain jobs', async function () {
+        const statuses = ['queued', 'queued', 'printing', 'completed', 'failed', 'uncertain'];
+        await ReceiptPrinterJob.insertMany(statuses.map(status => ({
+            type: 'text', payload: { lines: [] }, status
+        })));
+        const url = base + '/receipt-printer/jobs/history';
+        assert.strictEqual((await fetch(url, { method: 'DELETE', redirect: 'manual' })).status, 401);
+        assert.strictEqual((await fetch(url, {
+            method: 'DELETE', headers: { Cookie: testEnv.adminCookie('user') }, redirect: 'manual'
+        })).status, 403);
+        assert.strictEqual(await ReceiptPrinterJob.countDocuments(), 6);
+
+        const response = await admin('DELETE', '/receipt-printer/jobs/history');
+        assert.strictEqual(response.status, 200);
+        assert.strictEqual((await response.json()).deletedCount, 2);
+        const remaining = await ReceiptPrinterJob.find().lean();
+        assert.deepStrictEqual(remaining.map(job => job.status).sort(), ['printing', 'queued', 'queued', 'uncertain']);
+        assert.strictEqual((await (await admin('DELETE', '/receipt-printer/jobs/history')).json()).deletedCount, 0);
+    });
 });

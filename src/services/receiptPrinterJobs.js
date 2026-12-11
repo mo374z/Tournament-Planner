@@ -1,3 +1,5 @@
+const { parseReceiptMarkup } = require('./receiptPrinterMarkup');
+
 function requiredText(value, label, maxLength) {
     if (typeof value !== 'string') {
         throw new TypeError(`${label} fehlt.`);
@@ -19,6 +21,8 @@ function createReceiptPrinterPayload(type, input) {
     }
 
     switch (type) {
+        case 'receipt':
+            return { type, payload: parseReceiptMarkup(input.markup) };
         case 'text': {
             const text = requiredText(input.text, 'Text', 1000);
             const lines = text.split(/\r?\n/);

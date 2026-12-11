@@ -134,6 +134,32 @@ describe('receipt printer Socket.IO', function () {
         device.close();
     });
 
+    it('sends a complete structured receipt to the printer over Socket.IO', async function () {
+        const device = await connect(base);
+        await device.next('printer-connected');
+        device.event('printer-ready', { ready: true });
+        const response = await fetch(base + '/receipt-printer/jobs', {
+            method: 'POST',
+            headers: { Cookie: testEnv.adminCookie(), 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                type: 'receipt',
+                markup: '<receipt><text size="2">Überschrift</text><logo id="##" scale="1x1"/></receipt>'
+            })
+        });
+        assert.strictEqual(response.status, 201);
+        const submitted = await response.json();
+        const job = await device.next('printer-job');
+        assert.strictEqual(job.id, submitted.id);
+        assert.strictEqual(job.type, 'receipt');
+        assert.strictEqual(job.payload.version, 1);
+        assert.strictEqual(job.payload.blocks[0].text, 'Überschrift');
+        assert.strictEqual(job.payload.blocks[1].id, '##');
+        device.event('printer-result', { id: job.id, success: true, message: 'ok' });
+        await device.next('printer-result-ack');
+        device.close();
+        await testEnv.waitFor(() => !printer.printerConnection().online);
+    });
+
     it('replaces a stale connection on reconnect without redelivering its job', async function () {
         const first = await connect(base);
         await first.next('printer-connected');

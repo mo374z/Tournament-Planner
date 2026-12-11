@@ -43,6 +43,13 @@ async function verifyDeviceKey(req, res, next) {
 }
 
 function jobSummary(job) {
+    if (job.type === 'receipt') {
+        return job.payload.blocks.map(block => {
+            if (block.type === 'text') return block.text;
+            if (block.type === 'logo') return `[Logo ${block.id}]`;
+            return `[Vorschub ${block.lines}]`;
+        }).join('\n');
+    }
     if (job.type === 'text') {
         return job.payload.lines
             .map(line => line.map(run => run.t).join(''))
@@ -117,6 +124,16 @@ adminRouter.post('/jobs', async (req, res) => {
         }
         console.error('Druckauftrag konnte nicht angelegt werden:', error);
         res.status(500).json({ error: 'Druckauftrag konnte nicht angelegt werden.' });
+    }
+});
+
+adminRouter.delete('/jobs/history', async (req, res) => {
+    try {
+        const result = await ReceiptPrinterJob.deleteMany({ status: { $in: ['completed', 'failed'] } });
+        res.json({ deletedCount: result.deletedCount });
+    } catch (error) {
+        console.error('Druckverlauf konnte nicht geleert werden:', error);
+        res.status(500).json({ error: 'Druckverlauf konnte nicht geleert werden.' });
     }
 });
 

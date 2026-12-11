@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const ReceiptPrinterJobSchema = new mongoose.Schema({
     type: {
         type: String,
-        enum: ['text', 'qr', 'barcode'],
+        enum: ['text', 'qr', 'barcode', 'receipt'],
         required: true
     },
     payload: {
