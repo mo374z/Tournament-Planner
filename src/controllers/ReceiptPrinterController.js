@@ -16,6 +16,18 @@ commonMiddleware(adminRouter, ['admin']);
 
 const { hashKey } = printerSocket;
 
+async function requireEnabled(req, res, next) {
+    try {
+        if (!(await printerSocket.isPrinterEnabled())) {
+            return res.status(403).send('Der Bondrucker ist in den Einstellungen deaktiviert.');
+        }
+        next();
+    } catch (error) {
+        console.error('Bondrucker-Einstellung konnte nicht geprüft werden:', error);
+        res.status(500).send('Bondrucker-Einstellung konnte nicht geprüft werden.');
+    }
+}
+
 // The key is generated on the website and only its hash is stored, so no server configuration is needed
 async function verifyDeviceKey(req, res, next) {
     try {
@@ -88,10 +100,21 @@ async function loadOverview() {
     };
 }
 
+adminRouter.get('/connection', async (req, res) => {
+    try {
+        res.json(await printerSocket.getPrinterConnection());
+    } catch (error) {
+        console.error('Receipt-Printer-Verbindung konnte nicht geprüft werden:', error);
+        res.status(500).json({ error: 'Druckerverbindung konnte nicht geprüft werden.' });
+    }
+});
+
+adminRouter.use(requireEnabled);
+
 adminRouter.get('/', async (req, res) => {
     try {
         const overview = await loadOverview();
-        res.render('layouts/receiptPrinterTest', {
+        res.render('layouts/receiptPrinterManagement', {
             jobs: overview.jobs,
             printerOnline: overview.online,
             printerReady: overview.ready,
@@ -99,8 +122,8 @@ adminRouter.get('/', async (req, res) => {
             deviceKeyCreatedAt: overview.deviceKeyCreatedAt
         });
     } catch (error) {
-        console.error('Receipt-Printer-Testseite konnte nicht geladen werden:', error);
-        res.status(500).send('Die Receipt-Printer-Testseite konnte nicht geladen werden.');
+        console.error('Bondruckerverwaltung konnte nicht geladen werden:', error);
+        res.status(500).send('Die Bondruckerverwaltung konnte nicht geladen werden.');
     }
 });
 
@@ -110,15 +133,6 @@ adminRouter.get('/status', async (req, res) => {
     } catch (error) {
         console.error('Receipt-Printer-Status konnte nicht geladen werden:', error);
         res.status(500).json({ error: 'Status konnte nicht geladen werden.' });
-    }
-});
-
-adminRouter.get('/connection', async (req, res) => {
-    try {
-        res.json(await printerSocket.getPrinterConnection());
-    } catch (error) {
-        console.error('Receipt-Printer-Verbindung konnte nicht geprüft werden:', error);
-        res.status(500).json({ error: 'Druckerverbindung konnte nicht geprüft werden.' });
     }
 });
 
@@ -161,7 +175,7 @@ adminRouter.post('/device-key', async (req, res) => {
     }
 });
 
-deviceRouter.use(verifyDeviceKey);
+deviceRouter.use(requireEnabled, verifyDeviceKey);
 
 deviceRouter.get('/jobs/next', async (req, res) => {
     try {

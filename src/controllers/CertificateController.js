@@ -4,6 +4,8 @@ const path = require('path');
 const fs = require('fs');
 const mongoose = require('mongoose');
 const Team = mongoose.model('Team');
+require('../models/MainSettings');
+const MainSettings = mongoose.model('MainSettings');
 const { commonMiddleware } = require('../middleware/auth');
 const puppeteer = require('puppeteer');
 const Automizer = require('pptx-automizer').default;
@@ -14,17 +16,24 @@ const { ZipArchive } = require('archiver');
 const { PDFDocument } = require('pdf-lib');
 const multer = require('multer');
 const { getSlideSize, loadSponsorImages, layoutSponsorImages, addSponsorSlides } = require('../services/presentationSponsors');
+const { templatesDir, resolveTemplatePath } = require('../services/designTemplates');
 
 commonMiddleware(router, ['admin']);
 
 router.get('/', async (req, res) => {
-    const teams = await Team.find({}).sort({ finalPlacement: 1 });
-    res.render('layouts/certificate', { teams });
+    const [teams, mainSettings] = await Promise.all([
+        Team.find({}).sort({ finalPlacement: 1 }),
+        MainSettings.findOne({}).lean()
+    ]);
+    res.render('layouts/certificate', {
+        teams,
+        activeCertificateTemplate: mainSettings?.certificateTemplate || 'certificate_template.html',
+        activePresentationTemplate: mainSettings?.presentationTemplate || 'template.pptx'
+    });
 });
 
-async function generateCertificatePdf(team, outputPath) {
-    const templatePath = path.join(__dirname, '../../public/templates/certificate_template.html');
-    if (!fs.existsSync(templatePath)) throw new Error('Template not found: certificate_template.html');
+async function generateCertificatePdf(team, outputPath, templateName = 'certificate_template.html') {
+    const templatePath = resolveTemplatePath(templateName, 'certificate');
 
     const imageToBase64 = (imagePath, required = false) => {
         if (!fs.existsSync(imagePath)) {
@@ -39,11 +48,29 @@ async function generateCertificatePdf(team, outputPath) {
 
     let htmlContent = fs.readFileSync(templatePath, 'utf8');
     const publicDir = path.join(__dirname, '../../public');
-    const templatesDir = path.join(publicDir, 'templates');
 
-    htmlContent = htmlContent.replace(/src="logo\.png"/g, `src="${imageToBase64(path.join(templatesDir, 'logo.png'))}"`);
-    htmlContent = htmlContent.replace(/src="logo_40Jahre_dunkel\.png"/g, `src="${imageToBase64(path.join(templatesDir, 'logo_40Jahre_dunkel.png'), true)}"`);
-    htmlContent = htmlContent.replace(/src="skyline\.svg"/g, `src="${imageToBase64(path.join(templatesDir, 'skyline.svg'), true)}"`);
+    htmlContent = htmlContent.replace(/\bsrc=(["'])(.*?)\1/gi, (match, quote, source) => {
+        if (!source || source.includes('{{') || /^(?:data:|https?:|\/\/|blob:|#)/i.test(source)) return match;
+
+        let relativePath;
+        try {
+            relativePath = decodeURIComponent(source.split(/[?#]/, 1)[0]);
+        } catch (error) {
+            throw new Error(`Ungültiger Bildpfad in der Urkundenvorlage: ${source}`);
+        }
+        relativePath = relativePath.replace(/^\/templates\//, '').replace(/^\.\//, '');
+        const imagePath = path.resolve(templatesDir, relativePath);
+        const pathFromTemplates = path.relative(templatesDir, imagePath);
+        if (path.isAbsolute(pathFromTemplates) || pathFromTemplates === '..' || pathFromTemplates.startsWith(`..${path.sep}`)) {
+            throw new Error(`Bildpfad verlässt den Vorlagenordner: ${source}`);
+        }
+
+        const required = ['logo_40Jahre_dunkel.png', 'skyline.svg'].includes(path.basename(imagePath));
+        if (!fs.existsSync(imagePath) && path.basename(imagePath) === 'logo.png') {
+            return `src=${quote}${quote}`;
+        }
+        return `src=${quote}${imageToBase64(imagePath, required)}${quote}`;
+    });
     htmlContent = htmlContent.replace(/{{TEAM_NAME}}/g, team.name || '');
     htmlContent = htmlContent.replace(/{{RANK}}/g, (team.finalPlacement || '').toString());
     const goals = Array.isArray(team.goals) ? team.goals : [];
@@ -79,6 +106,7 @@ router.post('/generateCertificate', async (req, res) => {
     try {
         const team = await Team.findById(req.body.teamId).exec();
         if (!team) return res.status(404).send('Team not found');
+        const mainSettings = await MainSettings.findOne({}).lean();
 
         const certificatesDir = path.join(__dirname, '../../public/certificates/');
         if (!fs.existsSync(certificatesDir)) fs.mkdirSync(certificatesDir, { recursive: true });
@@ -86,7 +114,7 @@ router.post('/generateCertificate', async (req, res) => {
         const sanitizedName = `${team.finalPlacement}_${team.name}_certificate`.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+/, '_').replace(/\.+$/, '');
         const pdfPath = path.join(certificatesDir, `${sanitizedName}.pdf`);
 
-        await generateCertificatePdf(team, pdfPath);
+        await generateCertificatePdf(team, pdfPath, mainSettings?.certificateTemplate || 'certificate_template.html');
 
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `inline; filename="${sanitizedName}.pdf"`);
@@ -101,6 +129,7 @@ router.post('/generateAllCertificates', async (req, res) => {
     try {
         const teams = await Team.find({ finalPlacement: { $ne: null } }).sort({ finalPlacement: 1 }).exec();
         if (!teams || teams.length === 0) return res.status(404).send('Keine Teams mit Platzierung gefunden');
+        const mainSettings = await MainSettings.findOne({}).lean();
 
         const tempDir = path.join(__dirname, '../../public/certificates/temp');
         if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
@@ -109,7 +138,7 @@ router.post('/generateAllCertificates', async (req, res) => {
         for (const team of teams) {
             const sanitizedName = `${team.finalPlacement}_${team.name}_certificate`.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+/, '_').replace(/\.+$/, '');
             const pdfPath = path.join(tempDir, `${sanitizedName}.pdf`);
-            await generateCertificatePdf(team, pdfPath);
+            await generateCertificatePdf(team, pdfPath, mainSettings?.certificateTemplate || 'certificate_template.html');
             pdfPaths.push({ path: pdfPath, name: `${sanitizedName}.pdf` });
         }
 
@@ -160,11 +189,12 @@ router.post('/generateManualCertificate', imageUpload.single('image'), async (re
         };
         if (!team.name) return res.status(400).send('Teamname fehlt');
         if (req.file) team.imageDataUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+        const mainSettings = await MainSettings.findOne({}).lean();
 
         const tempDir = path.join(__dirname, '../../public/certificates/temp');
         if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
         pdfPath = path.join(tempDir, `manual_${Date.now()}.pdf`);
-        await generateCertificatePdf(team, pdfPath);
+        await generateCertificatePdf(team, pdfPath, mainSettings?.certificateTemplate || 'certificate_template.html');
 
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', 'inline; filename="Urkunde.pdf"');
@@ -181,6 +211,7 @@ router.post('/generateAllCertificatesPdf', async (req, res) => {
     try {
         const teams = await Team.find({ finalPlacement: { $ne: null } }).sort({ finalPlacement: 1 }).exec();
         if (!teams || teams.length === 0) return res.status(404).send('Keine Teams mit Platzierung gefunden');
+        const mainSettings = await MainSettings.findOne({}).lean();
 
         const tempDir = path.join(__dirname, '../../public/certificates/temp');
         if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
@@ -189,7 +220,7 @@ router.post('/generateAllCertificatesPdf', async (req, res) => {
         for (const team of teams) {
             const pdfPath = path.join(tempDir, `merge_${team._id}_${Date.now()}.pdf`);
             tempFiles.push(pdfPath);
-            await generateCertificatePdf(team, pdfPath);
+            await generateCertificatePdf(team, pdfPath, mainSettings?.certificateTemplate || 'certificate_template.html');
             const doc = await PDFDocument.load(fs.readFileSync(pdfPath));
             const pages = await merged.copyPages(doc, doc.getPageIndices());
             pages.forEach(p => merged.addPage(p));
@@ -227,11 +258,12 @@ router.post('/generatePresentation', async (req, res) => {
             teams = order.map(id => teamsById.get(id));
         }
 
-        const templatePath = path.join(__dirname, '../../public/templates/template.pptx');
+        const mainSettings = await MainSettings.findOne({}).lean();
+        const templateName = mainSettings?.presentationTemplate || 'template.pptx';
+        const templatePath = resolveTemplatePath(templateName, 'presentation');
         const outputDir = path.join(__dirname, '../../public/presentations');
         const fileName = 'teams_presentation_' + new Date().toISOString().replace(/:/g, '-') + '.pptx';
 
-        if (!fs.existsSync(templatePath)) throw new Error('Template not found: template.pptx');
         if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
 
         const sponsors = await loadSponsorImages(path.join(__dirname, '../../public/images/carousel'));
@@ -246,7 +278,7 @@ router.post('/generatePresentation', async (req, res) => {
             autoImportLayouts: true,
         });
 
-        let pres = automizer.loadRoot('template.pptx', 'presentation').load('template.pptx', 'slide');
+        let pres = automizer.loadRoot(templateName, 'presentation').load(templateName, 'slide');
         const teamTemplateSlideNr = 4;
 
         addSponsorSlides(pres, sponsorPages, teams.length);

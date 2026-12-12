@@ -1,10 +1,13 @@
 const assert = require("assert");
 const express = require("express");
 const path = require("path");
+const fs = require("fs");
+const vm = require("vm");
 const exphbs = require("express-handlebars");
 const cookieParser = require("cookie-parser");
 const env = require("./helpers/testEnv");
 const { router } = require("../src/controllers/CashierController");
+const OrderCounter = require("../src/models/OrderCounter");
 
 describe("Cashier product catalog", function () {
   this.timeout(15000);
@@ -17,6 +20,7 @@ describe("Cashier product catalog", function () {
       env.Product.deleteMany({}),
       env.ProductSales.deleteMany({}),
       env.ProductSaleLog.deleteMany({}),
+      OrderCounter.deleteOne({ _id: "orders" }),
       env.Team.deleteMany({})
     ]);
 
@@ -49,6 +53,7 @@ describe("Cashier product catalog", function () {
       env.Product.deleteMany({}),
       env.ProductSales.deleteMany({}),
       env.ProductSaleLog.deleteMany({}),
+      OrderCounter.deleteOne({ _id: "orders" }),
       env.Team.deleteMany({})
     ]);
     await env.disconnect();
@@ -125,6 +130,47 @@ describe("Cashier product catalog", function () {
     assert.strictEqual(unauthorizedResponse.status, 403);
   });
 
+  it("renders the order number above the escaped team name on the kitchen display", function () {
+    const page = fs.readFileSync(path.join(env.ROOT, "src", "views", "layouts", "kitchenPage.hbs"), "utf8");
+    const script = page.slice(page.indexOf("    function escapeHtml"), page.indexOf("    async function loadOrders"));
+    const ordersContainer = { innerHTML: "" };
+    const context = {
+      kitchenOrders: new Map([["id", {
+        id: "id", orderNumber: 42, teamName: "<Team>", teamGroup: "A",
+        createdAt: "2026-01-01T10:00:00Z", items: []
+      }]]),
+      ordersContainer,
+      emptyState: { classList: { toggle() {} } },
+      orderCount: {}
+    };
+    vm.runInNewContext(`${script}\nrenderOrders();`, context);
+    assert.match(ordersContainer.innerHTML, /<h2[^>]*>Bestellung #42<\/h2>\s*<div[^>]*>&lt;Team&gt;/);
+    assert.match(ordersContainer.innerHTML, /Gruppe A/);
+  });
+
+  it("shows the returned order number in the success message", async function () {
+    const page = fs.readFileSync(path.join(env.ROOT, "src", "views", "layouts", "cashierPage.hbs"), "utf8");
+    const modalScript = page.slice(page.indexOf("    function showSuccessModal"), page.indexOf("    function hideSuccessModal"));
+    const purchaseScript = page.slice(page.indexOf("    async function completePurchase()"), page.indexOf("</script>"));
+    const elements = new Map();
+    const context = {
+      currentTeam: { id: "no_team", name: "Kein Team" },
+      cart: [{ id: "wasser", quantity: 1 }],
+      totalPrice: 1.5,
+      document: { getElementById(id) {
+        if (!elements.has(id)) elements.set(id, { classList: { add() {} } });
+        return elements.get(id);
+      } },
+      fetch: async () => ({ json: async () => ({ success: true, orderNumber: 42 }) }),
+      updateCartDisplay() {},
+      alert(message) { throw new Error(message); },
+      console
+    };
+    await vm.runInNewContext(`${modalScript}\n${purchaseScript}\ncompletePurchase();`, context);
+    assert.strictEqual(elements.get("modalMessage").textContent, "Bestellnummer: #42 · Gesamt: 1.50 €");
+    assert.strictEqual(context.cart.length, 0);
+  });
+
   it("creates and updates products with category, price, points and active state", async function () {
     const createResponse = await post("/cashier/products", {
       name: "Hausgemachte Limo",
@@ -176,7 +222,9 @@ describe("Cashier product catalog", function () {
       ]
     }, true);
     assert.strictEqual(saleResponse.status, 200);
-    assert.strictEqual((await saleResponse.json()).success, true);
+    const saleData = await saleResponse.json();
+    assert.strictEqual(saleData.success, true);
+    assert.strictEqual(saleData.orderNumber, 1);
 
     const sale = await env.ProductSales.findOne({ productId: product.productId });
     assert.strictEqual(sale.totalQuantitySold, 2);
@@ -184,6 +232,7 @@ describe("Cashier product catalog", function () {
     const saleLogs = await env.ProductSaleLog.find().lean();
     assert.strictEqual(saleLogs.length, 2);
     assert.ok(saleLogs.every(log => log.orderId === saleLogs[0].orderId));
+    assert.ok(saleLogs.every(log => log.orderNumber === saleData.orderNumber));
     const updatedTeam = await env.Team.findById(team._id);
     assert.strictEqual(updatedTeam.drinksCount.points, 6);
     assert.strictEqual(updatedTeam.drinksCount.weizen, 2);
@@ -194,6 +243,7 @@ describe("Cashier product catalog", function () {
     const kitchenData = await kitchenResponse.json();
     assert.strictEqual(kitchenData.orders.length, 1);
     const [kitchenOrder] = kitchenData.orders;
+    assert.strictEqual(kitchenOrder.orderNumber, saleData.orderNumber);
     assert.strictEqual(kitchenOrder.teamName, "Testteam");
     assert.ok(Number.isFinite(Date.parse(kitchenOrder.createdAt)));
     assert.deepStrictEqual(kitchenOrder.items, [{
@@ -223,6 +273,9 @@ describe("Cashier product catalog", function () {
       items: [{ id: product.productId, quantity: 1 }]
     }, true);
     assert.strictEqual(secondSaleResponse.status, 200);
+    const secondSaleData = await secondSaleResponse.json();
+    assert.strictEqual(secondSaleData.orderNumber, 2);
+    assert.strictEqual(secondSaleData.orderId, null);
     const updatedStatisticsResponse = await fetch(base + "/cashier/statistics", {
       headers: { Cookie: env.adminCookie() }
     });
@@ -255,5 +308,42 @@ describe("Cashier product catalog", function () {
       headers: { Cookie: env.adminCookie() }
     });
     assert.doesNotMatch(await orderResponse.text(), /Weizen \(0,5l\)/);
+  });
+
+  it("allocates distinct order numbers for simultaneous sales and resets numbering with sales", async function () {
+    const sale = () => post("/cashier/update-beer", {
+      teamId: "no_team",
+      items: [{ id: "wasser", quantity: 1 }]
+    }, true);
+    const responses = await Promise.all(Array.from({ length: 8 }, sale));
+    assert.ok(responses.every(response => response.status === 200));
+    const numbers = (await Promise.all(responses.map(response => response.json())))
+      .map(data => data.orderNumber).sort((a, b) => a - b);
+    assert.deepStrictEqual(numbers, [3, 4, 5, 6, 7, 8, 9, 10]);
+
+    const kitchenSale = await post("/cashier/update-beer", {
+      teamId: "no_team",
+      items: [{ id: "butterbrezel", quantity: 1 }]
+    }, true);
+    assert.strictEqual(kitchenSale.status, 200);
+    const kitchenSaleData = await kitchenSale.json();
+    assert.strictEqual(kitchenSaleData.orderNumber, 11);
+
+    const resetResponse = await post("/cashier/reset-products", {});
+    assert.strictEqual(resetResponse.status, 302);
+    const kitchenResponse = await fetch(base + "/cashier/kitchen/orders", {
+      headers: { Cookie: env.adminCookie() }
+    });
+    const kitchenData = await kitchenResponse.json();
+    assert.ok(kitchenData.orders.some(order =>
+      order.id === kitchenSaleData.orderId && order.orderNumber === 11
+    ));
+    const nextResponse = await sale();
+    assert.strictEqual(nextResponse.status, 200);
+    assert.strictEqual((await nextResponse.json()).orderNumber, 1);
+    const followingResponse = await sale();
+    assert.strictEqual(followingResponse.status, 200);
+    assert.strictEqual((await followingResponse.json()).orderNumber, 2);
+    assert.strictEqual((await post(`/cashier/kitchen/orders/${kitchenSaleData.orderId}/complete`, {}, true)).status, 200);
   });
 });

@@ -45,6 +45,14 @@ var MainSettingsSchema = new mongoose.Schema({
         type: String,
         default: '4groups_4teams.yaml'
     },
+    certificateTemplate: {
+        type: String,
+        default: 'certificate_template.html'
+    },
+    presentationTemplate: {
+        type: String,
+        default: 'template.pptx'
+    },
     publicPageOptions: {
         showAdvertisingPosters: {
             type: Boolean,
@@ -75,6 +83,10 @@ var MainSettingsSchema = new mongoose.Schema({
         resume: { type: Boolean, default: true },
         end: { type: Boolean, default: true },
         kitchenOrder: { type: Boolean, default: false }
+    },
+    receiptPrinterEnabled: {
+        type: Boolean,
+        default: true
     },
     feedbackOptions: {
         enableFeedback: {

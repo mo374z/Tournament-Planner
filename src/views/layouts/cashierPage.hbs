@@ -606,7 +606,7 @@
             if (data.success) {
                 showSuccessModal(
                     'Bestellung erfolgreich!',
-                    `Gesamt: ${totalPrice.toFixed(2)} €`
+                    `Bestellnummer: #${data.orderNumber} · Gesamt: ${totalPrice.toFixed(2)} €`
                 );
                 
                 // Warenkorb leeren

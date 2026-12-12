@@ -7,6 +7,7 @@ const Status = mongoose.model('ReceiptPrinterStatus');
 const STATUS_ID = 'receipt-printer';
 let namespace;
 let active;
+let connectionGeneration = 0;
 
 function hashKey(key) {
     return crypto.createHash('sha256').update(key).digest('hex');
@@ -28,6 +29,12 @@ async function initializeReceiptPrinterSocket(io) {
     namespace.use(async (socket, next) => {
         try {
             await recovery;
+            const generation = connectionGeneration;
+            if (!(await isPrinterEnabled()) || generation !== connectionGeneration) {
+                next(new Error('Bondrucker ist deaktiviert.'));
+                setTimeout(() => socket.conn.close(), 0);
+                return;
+            }
             const key = socket.handshake.auth && socket.handshake.auth.key;
             if (typeof key !== 'string' || key.length !== 48) return next(new Error('Geräteschlüssel ungültig'));
             const status = await Status.findById(STATUS_ID).lean();
@@ -37,6 +44,12 @@ async function initializeReceiptPrinterSocket(io) {
                 !crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expected))) {
                 return next(new Error('Geräteschlüssel ungültig'));
             }
+            if (generation !== connectionGeneration) {
+                next(new Error('Bondrucker ist deaktiviert.'));
+                setTimeout(() => socket.conn.close(), 0);
+                return;
+            }
+            socket.data.connectionGeneration = generation;
             next();
         } catch (error) {
             console.error('Receipt-Printer-Anmeldung fehlgeschlagen:', error);
@@ -45,6 +58,10 @@ async function initializeReceiptPrinterSocket(io) {
     });
 
     namespace.on('connection', socket => {
+        if (socket.data.connectionGeneration !== connectionGeneration) {
+            socket.disconnect(true);
+            return;
+        }
         if (active && active.connected) {
             console.log('[Receipt-Printer] Neue Verbindung ersetzt die bisherige.');
             active.disconnect(true);
@@ -162,6 +179,17 @@ function disconnectPrinter() {
     if (active) active.disconnect(true);
 }
 
+async function disablePrinter() {
+    connectionGeneration++;
+    disconnectPrinter();
+    await Status.updateOne({ _id: STATUS_ID }, { $unset: { lastSeenAt: 1 }, $set: { ready: false } });
+}
+
+async function isPrinterEnabled() {
+    const settings = await mongoose.model('MainSettings').findOne({}).select('receiptPrinterEnabled').lean();
+    return !settings || settings.receiptPrinterEnabled !== false;
+}
+
 function printerConnection(status) {
     if (active && active.connected) return { online: true, ready: !!active.data.ready };
     const online = !!status && !!status.lastSeenAt && Date.now() - status.lastSeenAt.getTime() < 45000;
@@ -169,7 +197,8 @@ function printerConnection(status) {
 }
 
 async function getPrinterConnection() {
+    if (!(await isPrinterEnabled())) return { enabled: false, online: false, ready: false };
     return printerConnection(await Status.findById(STATUS_ID).lean());
 }
 
-module.exports = { initializeReceiptPrinterSocket, dispatch, disconnectPrinter, printerConnection, getPrinterConnection, redactSensitiveJob, hashKey };
+module.exports = { initializeReceiptPrinterSocket, dispatch, disconnectPrinter, disablePrinter, isPrinterEnabled, printerConnection, getPrinterConnection, redactSensitiveJob, hashKey };

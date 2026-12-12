@@ -7,6 +7,7 @@ const Team = mongoose.model('Team');
 const ProductSales = mongoose.model('ProductSales');
 const ProductSaleLog = mongoose.model('ProductSaleLog');
 const Product = require('../models/Product');
+const OrderCounter = require('../models/OrderCounter');
 const { updateSocketConfig } = require('../config/socketConfig');
 const { getBeerRankingState } = require('../services/beerRankingState');
 const { soundsDir, soundNames } = require('../services/soundFiles');
@@ -307,6 +308,12 @@ router.post('/update-beer', cookieParser(), verifyToken, authorizeRoles('admin',
         let pilsCount = 0;
         let points = 0;
         const orderId = randomUUID();
+        const counter = await OrderCounter.findOneAndUpdate(
+            { _id: 'orders' },
+            { $inc: { value: 1 } },
+            { upsert: true, returnDocument: 'after' }
+        );
+        const orderNumber = counter.value;
 
         for (const [productId, quantity] of itemQuantities) {
             const product = productsById.get(productId);
@@ -336,6 +343,7 @@ router.post('/update-beer', cookieParser(), verifyToken, authorizeRoles('admin',
 
             await ProductSaleLog.create({
                 orderId,
+                orderNumber,
                 productId,
                 productName: product.name,
                 quantity,
@@ -368,6 +376,7 @@ router.post('/update-beer', cookieParser(), verifyToken, authorizeRoles('admin',
 
         const kitchenOrder = {
             id: randomUUID(),
+            orderNumber,
             createdAt: new Date().toISOString(),
             teamName: team ? team.name : 'Kein Team',
             teamGroup: team ? team.group : '',
@@ -393,6 +402,7 @@ router.post('/update-beer', cookieParser(), verifyToken, authorizeRoles('admin',
             success: true,
             message: team ? 'Bestellung erfolgreich' : 'Bestellung erfolgreich (Kein Team)',
             drinksCount: team ? team.drinksCount : undefined,
+            orderNumber,
             orderId: kitchenOrder.items.length > 0 ? kitchenOrder.id : null
         });
     } catch (err) {
@@ -534,6 +544,7 @@ router.post('/reset-products', verifyToken, authorizeRoles('admin'), async (req,
     try {
         await ProductSales.deleteMany({});
         await ProductSaleLog.deleteMany({});
+        await OrderCounter.updateOne({ _id: 'orders' }, { $set: { value: 0 } }, { upsert: true });
         res.redirect('/cashier/statistics');
     } catch (err) {
         console.error('Fehler beim Zurücksetzen der Produktverkäufe:', err);

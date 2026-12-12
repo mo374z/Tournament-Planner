@@ -1,5 +1,7 @@
 const assert = require('assert');
 const express = require('express');
+const path = require('path');
+const { engine } = require('express-handlebars');
 const mongoose = require('mongoose');
 const testEnv = require('./helpers/testEnv');
 const { adminRouter, deviceRouter } = require('../src/controllers/ReceiptPrinterController');
@@ -14,6 +16,9 @@ describe('receipt printer controller', function () {
     before(async function () {
         await testEnv.connect();
         const app = express();
+        app.set('views', path.join(__dirname, '..', 'src', 'views'));
+        app.engine('hbs', engine({ extname: 'hbs', defaultLayout: false }));
+        app.set('view engine', 'hbs');
         app.use(express.json());
         app.use(express.urlencoded({ extended: true }));
         app.use('/receipt-printer/device', deviceRouter);
@@ -49,6 +54,12 @@ describe('receipt printer controller', function () {
         assert.strictEqual((await fetch(base + '/receipt-printer/status', { redirect: 'manual' })).status, 401);
         const user = await fetch(base + '/receipt-printer/status', { headers: { Cookie: testEnv.adminCookie('user') }, redirect: 'manual' });
         assert.strictEqual(user.status, 403);
+    });
+
+    it('renders the receipt printer management page for admins', async function () {
+        const response = await admin('GET', '/receipt-printer');
+        assert.strictEqual(response.status, 200);
+        assert.match(await response.text(), /<h1>Bondrucker verwalten<\/h1>/);
     });
 
     it('rejects the device API without a generated or matching key', async function () {

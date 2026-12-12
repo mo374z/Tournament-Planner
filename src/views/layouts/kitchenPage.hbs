@@ -58,6 +58,18 @@
         white-space: nowrap;
     }
 
+    .kitchen-order-item {
+        font-size: clamp(1.25rem, 2vw, 1.65rem);
+        font-weight: 600;
+        line-height: 1.3;
+        padding: 0.8rem 0.5rem;
+    }
+
+    .kitchen-order-quantity {
+        flex-shrink: 0;
+        font-size: clamp(1.35rem, 2.2vw, 1.8rem);
+    }
+
     .kitchen-empty {
         border: 2px dashed #adb5bd;
         border-radius: 1rem;
@@ -175,9 +187,9 @@
                 minute: '2-digit'
             });
             const items = order.items.map(item => `
-                <li class="list-group-item d-flex justify-content-between align-items-start gap-3">
+                <li class="list-group-item kitchen-order-item d-flex justify-content-between align-items-start gap-3">
                     <span class="text-break">${escapeHtml(item.name)}</span>
-                    <span class="badge bg-primary rounded-pill fs-6">${item.quantity}×</span>
+                    <span class="badge bg-primary rounded-pill kitchen-order-quantity">${item.quantity}×</span>
                 </li>
             `).join('');
             const team = order.teamGroup
@@ -190,7 +202,8 @@
                         <div class="card-body">
                             <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
                                 <div>
-                                    <h2 class="h4 mb-1">${team}</h2>
+                                    <h2 class="h4 mb-1">Bestellung #${escapeHtml(order.orderNumber)}</h2>
+                                    <div class="text-muted small">${team}</div>
                                     <time class="text-muted kitchen-order-time" datetime="${escapeHtml(order.createdAt)}">🕒 ${timestamp}</time>
                                 </div>
                                 <button type="button" class="btn btn-success btn-lg" data-complete-order="${escapeHtml(order.id)}" aria-label="Bestellung erledigen">✓</button>

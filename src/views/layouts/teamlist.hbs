@@ -165,7 +165,8 @@ document.addEventListener('DOMContentLoaded', function () {
     <a href="/team/downloadAccessCodesCSV" class="btn btn-success mt-3" role="button">Zugangscodes herunterladen</a>
         <a href="/team/downloadTeamListCSV" onclick="return downloadTeamList(this);" class="btn btn-success mt-3" role="button">Teamliste als CSV herunterladen</a>    
 
-    <div class="card border-secondary mt-4 mb-4 text-start">
+    <div id="teamPrinterArea" {{#unless receiptPrinterEnabled}}hidden{{/unless}}>
+      <div class="card border-secondary mt-4 mb-4 text-start">
         <div class="card-body">
             <h3 class="h5">Teams auf Bondrucker drucken</h3>
             <p id="teamPrinterStatus" aria-live="polite">Druckerverbindung wird geprüft …</p>
@@ -186,11 +187,13 @@ document.addEventListener('DOMContentLoaded', function () {
             <small class="text-muted">Zugangscodes können nur für ein einzelnes Team gedruckt werden.</small>
             <p id="teamPrinterMessage" class="mt-2 mb-0" role="status" aria-live="polite"></p>
         </div>
+      </div>
     </div>
 </div>
 
 <script>
 (() => {
+    const area = document.getElementById('teamPrinterArea');
     const selection = document.getElementById('teamPrinterSelection');
     const nameButton = document.getElementById('printTeamName');
     const codeButton = document.getElementById('printTeamCode');
@@ -223,6 +226,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const response = await fetchWithTimeout('/receipt-printer/connection', { cache: 'no-store' }, 5000);
             if (!response.ok) throw new Error('Druckerverbindung konnte nicht geprüft werden.');
             const connection = await response.json();
+            area.hidden = connection.enabled === false;
             online = connection.online === true;
             status.textContent = online
                 ? (connection.ready ? 'Bondrucker verbunden und bereit.' : 'Bondrucker verbunden, aber nicht bereit. Aufträge warten in der Warteschlange.')

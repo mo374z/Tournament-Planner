@@ -6,8 +6,9 @@ const mongoose = require('mongoose');
 const testEnv = require('./helpers/testEnv');
 require('../src/models/ReceiptPrinter');
 const printer = require('../src/services/receiptPrinterSocket');
-const { adminRouter } = require('../src/controllers/ReceiptPrinterController');
+const { adminRouter, deviceRouter } = require('../src/controllers/ReceiptPrinterController');
 const { TeamController } = require('../src/controllers/TeamController');
+const Module = require('module');
 
 const Job = mongoose.model('ReceiptPrinterJob');
 const Status = mongoose.model('ReceiptPrinterStatus');
@@ -71,7 +72,27 @@ describe('receipt printer Socket.IO', function () {
         await testEnv.connect();
         await Promise.all([Job.deleteMany({}), Status.deleteMany({})]);
         const app = express();
+        const dbPath = require.resolve('../src/models/db');
+        const settingsPath = require.resolve('../src/controllers/MainSettingController');
+        const savedDb = require.cache[dbPath];
+        const savedSettings = require.cache[settingsPath];
+        const mockDb = new Module(dbPath);
+        mockDb.exports = {};
+        mockDb.loaded = true;
+        let settingsRouter;
+        try {
+            require.cache[dbPath] = mockDb;
+            delete require.cache[settingsPath];
+            settingsRouter = require(settingsPath).router;
+        } finally {
+            if (savedDb) require.cache[dbPath] = savedDb;
+            else delete require.cache[dbPath];
+            if (savedSettings) require.cache[settingsPath] = savedSettings;
+            else delete require.cache[settingsPath];
+        }
         app.use(express.json());
+        app.use('/mainSettings', settingsRouter);
+        app.use('/receipt-printer/device', deviceRouter);
         app.use('/receipt-printer', adminRouter);
         app.use('/team', TeamController);
         server = http.createServer(app);
@@ -82,7 +103,7 @@ describe('receipt printer Socket.IO', function () {
     });
 
     beforeEach(async function () {
-        await Promise.all([Job.deleteMany({}), Status.deleteMany({}), testEnv.Team.deleteMany({})]);
+        await Promise.all([Job.deleteMany({}), Status.deleteMany({}), testEnv.Team.deleteMany({}), testEnv.MainSettings.deleteMany({})]);
         await Status.create({ _id: 'receipt-printer', deviceKeyHash: printer.hashKey(key) });
     });
 
@@ -344,5 +365,56 @@ describe('receipt printer Socket.IO', function () {
         const stored = await Job.findById(job.id).lean();
         assert.strictEqual(stored.status, 'uncertain');
         assert.deepStrictEqual(stored.payload, { redacted: true });
+    });
+
+    it('saves the switch, disconnects the printer, blocks reconnects and preserves pending jobs', async function () {
+        await testEnv.seedSettings();
+        const device = await connect(base);
+        await device.next('printer-connected');
+        const printing = await Job.create({ type: 'text', payload: { lines: [] } });
+        device.event('printer-ready', { ready: true });
+        await device.next('printer-job');
+        const queued = await Job.create({ type: 'text', payload: { lines: [] } });
+        const toggle = (enabled, cookie = testEnv.adminCookie()) => fetch(base + '/mainSettings/receipt-printer', {
+            method: 'POST', redirect: 'manual',
+            headers: { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: enabled ? 'enabled=false&enabledCheckbox=true' : 'enabled=false'
+        });
+        assert.strictEqual((await toggle(false, testEnv.adminCookie('user'))).status, 403);
+        assert.strictEqual((await testEnv.MainSettings.findOne()).receiptPrinterEnabled, true);
+        assert.strictEqual((await toggle(false)).status, 302);
+        assert.strictEqual((await testEnv.MainSettings.findOne()).receiptPrinterEnabled, false);
+        await testEnv.waitFor(async () => (await Job.findById(printing.id)).status === 'uncertain');
+        assert.strictEqual((await Job.findById(printing.id)).status, 'uncertain');
+        assert.strictEqual((await Job.findById(queued.id)).status, 'queued');
+        assert.strictEqual(printer.printerConnection().online, false);
+
+        const headers = { Cookie: testEnv.adminCookie(), 'Content-Type': 'application/json' };
+        assert.deepStrictEqual(await (await fetch(base + '/receipt-printer/connection', { headers })).json(),
+            { enabled: false, online: false, ready: false });
+        assert.strictEqual((await fetch(base + '/receipt-printer', { headers })).status, 403);
+        assert.strictEqual((await fetch(base + '/receipt-printer/jobs', { method: 'POST', headers, body: JSON.stringify({ type: 'text', text: 'X' }) })).status, 403);
+        assert.strictEqual((await fetch(base + '/receipt-printer/device/jobs/next?ready=true', {
+            headers: { Authorization: `Bearer ${key}` }
+        })).status, 403);
+        const team = await testEnv.Team.create({ name: 'Team A' });
+        assert.strictEqual((await fetch(base + '/team/print-receipts', {
+            method: 'POST', headers, body: JSON.stringify({ teamId: team.id, kind: 'name' })
+        })).status, 403);
+        const rejected = await connect(base);
+        await rejected.waitFor('44/receipt-printer,');
+        await testEnv.waitFor(() => rejected.ws.readyState === WebSocket.CLOSED);
+        assert.strictEqual(rejected.ws.readyState, WebSocket.CLOSED);
+
+        assert.strictEqual((await toggle(true)).status, 302);
+        assert.strictEqual((await testEnv.MainSettings.findOne()).receiptPrinterEnabled, true);
+        const reconnected = await connect(base);
+        await reconnected.next('printer-connected');
+        reconnected.event('printer-ready', { ready: true });
+        assert.strictEqual((await reconnected.next('printer-job')).id, queued.id);
+        reconnected.event('printer-result', { id: queued.id, success: true, message: 'ok' });
+        await reconnected.next('printer-result-ack');
+        reconnected.close();
+        await testEnv.waitFor(() => !printer.printerConnection().online);
     });
 });

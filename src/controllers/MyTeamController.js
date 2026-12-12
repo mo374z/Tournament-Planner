@@ -558,7 +558,7 @@ router.get('/downloadCertificate', async (req, res) => {
 
     const pdfPath = path.join(certificatesDir, `${sanitizedName}.pdf`);
     
-    await generateCertificatePdf(team, pdfPath);
+    await generateCertificatePdf(team, pdfPath, mainSettings.certificateTemplate || 'certificate_template.html');
     
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${sanitizedName}.pdf"`);

@@ -54,6 +54,11 @@
             </button>
         </li>
         <li class="nav-item" role="presentation">
+            <button class="nav-link" id="templates-tab" data-bs-toggle="tab" data-bs-target="#templates-tab-pane" type="button" role="tab" aria-controls="templates-tab-pane" aria-selected="false">
+                <i class="fas fa-file-alt me-2"></i>Urkunden &amp; Präsentation
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
             <button class="nav-link" id="sounds-tab" data-bs-toggle="tab" data-bs-target="#sounds-tab-pane" type="button" role="tab" aria-controls="sounds-tab-pane" aria-selected="false">
                 <i class="fas fa-volume-up me-2"></i>Sounds
             </button>
@@ -625,13 +630,159 @@
         </div>
 
         <div class="tab-pane fade" id="cashier-printer-tab-pane" role="tabpanel" aria-labelledby="cashier-printer-tab" tabindex="0">
-            <div class="card border border-secondary shadow-sm">
-                <div class="card-header bg-primary text-white">
-                    <h5 class="mb-0"><i class="fas fa-receipt me-2"></i>Kasse &amp; Bondrucker</h5>
+            <div class="row g-3">
+                <div class="col-lg-6">
+                    <div class="card border border-secondary shadow-sm h-100">
+                        <div class="card-header bg-success text-white">
+                            <h5 class="mb-0"><i class="fas fa-cash-register me-2"></i>Kasse</h5>
+                        </div>
+                        <div class="card-body">
+                            <p class="text-muted">Produkte und Kasseneinstellungen verwalten.</p>
+                            <a href="/cashier/products" class="btn btn-success">Produkte verwalten</a>
+                        </div>
+                    </div>
                 </div>
-                <div class="card-body d-flex flex-wrap gap-2">
-                    <a href="/cashier/products" class="btn btn-primary">Produkte verwalten</a>
-                    <a href="/receipt-printer" class="btn btn-primary">Bondrucker testen</a>
+
+                <div class="col-lg-6">
+                    <div class="card border border-secondary shadow-sm h-100">
+                        <div class="card-header bg-info text-dark">
+                            <h5 class="mb-0"><i class="fas fa-receipt me-2"></i>Bondrucker</h5>
+                        </div>
+                        <div class="card-body">
+                            <p class="text-muted">Druckerstatus und Druckaufträge verwalten.</p>
+                            <form action="/mainSettings/receipt-printer" method="post" class="mb-3">
+                                <div class="form-check form-switch mb-2">
+                                    <input type="hidden" name="enabled" value="false">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="receipt-printer-enabled" name="enabledCheckbox" value="true" {{#if mainSettings.receiptPrinterEnabled}}checked{{/if}}>
+                                    <label class="form-check-label" for="receipt-printer-enabled">Bondrucker aktivieren</label>
+                                </div>
+                                <button class="btn btn-primary btn-sm" type="submit">Einstellung speichern</button>
+                            </form>
+                            {{#if mainSettings.receiptPrinterEnabled}}
+                            <a href="/receipt-printer" class="btn btn-info">Bondrucker verwalten</a>
+                            {{else}}
+                            <span class="btn btn-info disabled" aria-disabled="true">Bondrucker verwalten</span>
+                            {{/if}}
+                            <p class="text-muted small mt-2">Beim Deaktivieren wird die Verbindung getrennt. Wartende Aufträge bleiben erhalten.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="templates-tab-pane" role="tabpanel" aria-labelledby="templates-tab" tabindex="0">
+            {{#if templateManagementError}}<div class="alert alert-danger" role="alert">Die Vorlage oder das Medium konnte nicht verarbeitet werden. Bitte Dateityp und Dateigröße prüfen.</div>{{/if}}
+            {{#if templateManagementSaved}}<div class="alert alert-success" role="status">Die Vorlagen-Einstellungen wurden gespeichert.</div>{{/if}}
+            <div class="row g-3">
+                <div class="col-lg-6">
+                    <div class="card border border-secondary shadow-sm h-100 mb-0">
+                        <div class="card-header bg-warning text-dark">
+                            <h5 class="mb-0"><i class="fas fa-certificate me-2"></i>Urkundenvorlage</h5>
+                        </div>
+                        <div class="card-body">
+                        <form action="/mainSettings/design-templates/select" method="POST">
+                            <label for="activeCertificateTemplate" class="form-label">Aktive Vorlage (HTML)</label>
+                            <div class="input-group">
+                                <select id="activeCertificateTemplate" name="certificateTemplate" class="form-select" required>
+                                    {{#each certificateTemplates}}
+                                    <option value="{{file}}" {{#if active}}selected{{/if}}>{{file}}{{#if active}} (aktiv){{/if}}</option>
+                                    {{/each}}
+                                </select>
+                                <button type="submit" class="btn btn-warning"><i class="fas fa-save me-1"></i>Speichern</button>
+                            </div>
+                        </form>
+                        <hr>
+                        <h6>Urkundenvorlage hochladen</h6>
+                        <form action="/mainSettings/design-templates/upload" method="POST" enctype="multipart/form-data" class="d-flex gap-2">
+                            <input type="hidden" name="kind" value="certificate">
+                            <input type="file" name="templateFile" accept=".html,text/html" class="form-control" required>
+                            <button type="submit" class="btn btn-outline-warning"><i class="fas fa-upload me-1"></i>Hochladen</button>
+                        </form>
+                        <div class="mt-3">
+                            <h6>Urkundenvorlage herunterladen</h6>
+                            <div class="d-flex flex-wrap gap-2">
+                                {{#each certificateTemplates}}
+                                <a class="btn btn-sm btn-outline-secondary" href="/mainSettings/design-templates/download/{{file}}"><i class="fas fa-download me-1"></i>{{file}}</a>
+                                {{/each}}
+                            </div>
+                        </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-6">
+                    <div class="card border border-secondary shadow-sm h-100 mb-0">
+                        <div class="card-header bg-info text-dark">
+                            <h5 class="mb-0"><i class="fas fa-file-powerpoint me-2"></i>Präsentationsvorlage</h5>
+                        </div>
+                        <div class="card-body">
+                        <form action="/mainSettings/design-templates/select" method="POST">
+                            <label for="activePresentationTemplate" class="form-label">Aktive Vorlage (PPTX)</label>
+                            <div class="input-group">
+                                <select id="activePresentationTemplate" name="presentationTemplate" class="form-select" required>
+                                    {{#each presentationTemplates}}
+                                    <option value="{{file}}" {{#if active}}selected{{/if}}>{{file}}{{#if active}} (aktiv){{/if}}</option>
+                                    {{/each}}
+                                </select>
+                                <button type="submit" class="btn btn-info"><i class="fas fa-save me-1"></i>Speichern</button>
+                            </div>
+                        </form>
+                        <hr>
+                        <h6>Präsentationsvorlage hochladen</h6>
+                        <form action="/mainSettings/design-templates/upload" method="POST" enctype="multipart/form-data" class="d-flex gap-2">
+                            <input type="hidden" name="kind" value="presentation">
+                            <input type="file" name="templateFile" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" class="form-control" required>
+                            <button type="submit" class="btn btn-outline-info"><i class="fas fa-upload me-1"></i>Hochladen</button>
+                        </form>
+                        <div class="mt-3">
+                            <h6>Präsentationsvorlage herunterladen</h6>
+                            <div class="d-flex flex-wrap gap-2">
+                                {{#each presentationTemplates}}
+                                <a class="btn btn-sm btn-outline-secondary" href="/mainSettings/design-templates/download/{{file}}"><i class="fas fa-download me-1"></i>{{file}}</a>
+                                {{/each}}
+                            </div>
+                        </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-12">
+                    <div class="card border border-secondary shadow-sm mb-0">
+                        <div class="card-header bg-secondary text-white">
+                            <h5 class="mb-0"><i class="fas fa-images me-2"></i>Medien für Urkunden</h5>
+                        </div>
+                        <div class="card-body">
+                            <p class="text-muted">Bilder liegen im Ordner <code>public/templates</code> und können in der HTML-Vorlage über ihren Dateinamen eingebunden werden. Erlaubt sind PNG, JPG, GIF, WebP und SVG (max. 15 MB).</p>
+                            <form action="/mainSettings/template-media/upload" method="POST" enctype="multipart/form-data" class="d-flex gap-2 mb-3">
+                                <input type="file" name="mediaFile" accept=".png,.jpg,.jpeg,.gif,.webp,.svg,image/*" class="form-control" required>
+                                <button type="submit" class="btn btn-primary"><i class="fas fa-upload me-1"></i>Medium hochladen</button>
+                            </form>
+                            {{#if templateMedia}}
+                            <div class="table-responsive">
+                                <table class="table table-sm align-middle">
+                                    <thead><tr><th>Vorschau</th><th>Datei</th><th>Aktionen</th></tr></thead>
+                                    <tbody>
+                                        {{#each templateMedia}}
+                                        <tr>
+                                            <td><img src="/templates/{{this}}" alt="" style="max-width:100px;max-height:70px;object-fit:contain"></td>
+                                            <td>{{this}}</td>
+                                            <td class="text-nowrap">
+                                                <a class="btn btn-sm btn-outline-secondary" href="/mainSettings/template-media/download/{{this}}"><i class="fas fa-download me-1"></i>Herunterladen</a>
+                                                <form action="/mainSettings/template-media/delete" method="POST" class="d-inline" onsubmit="return confirm('Medium {{this}} wirklich löschen?');">
+                                                    <input type="hidden" name="filename" value="{{this}}">
+                                                    <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash me-1"></i>Löschen</button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                        {{/each}}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {{else}}
+                            <p class="text-muted mb-0">Noch keine Medien vorhanden.</p>
+                            {{/if}}
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -896,7 +1047,13 @@
             }
         });
     });
+    if (location.hash === '#cashier-printer') {
+        bootstrap.Tab.getOrCreateInstance(document.getElementById('cashier-printer-tab')).show();
+    }
     if (location.hash === '#sounds') {
         bootstrap.Tab.getOrCreateInstance(document.getElementById('sounds-tab')).show();
+    }
+    if (location.hash === '#templates') {
+        bootstrap.Tab.getOrCreateInstance(document.getElementById('templates-tab')).show();
     }
 </script>

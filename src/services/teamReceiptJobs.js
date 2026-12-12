@@ -40,7 +40,7 @@ function createTeamReceiptJob(team, kind, origin) {
             <logo id="&amp;&amp;" scale="1x1" align="center" />
             <text align="center" size="2" bold="true">Budeturnier 2027</text>
             <feed lines="1" />
-            <text align="center" size="2" bold="true">${name}</text>
+            <text align="center" size="2" bold="false">${name}</text>
             <feed lines="1" />
             <text align="center">MyTeam Seite:</text>
             <qr align="center">${escapeXml(loginUrl)}</qr>

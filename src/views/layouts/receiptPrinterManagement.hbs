@@ -1,6 +1,6 @@
 <div class="container">
-    <h1>Receipt-Printer-Test</h1>
-    <p>Testseite für Druckaufträge an den Epson Receipt Printer. Aufträge bleiben in der Warteschlange, bis der ESP32 bereit ist. Bei unklarem Druckergebnis bitte den Drucker prüfen; der Auftrag wird nicht automatisch wiederholt.</p>
+    <h1>Bondrucker verwalten</h1>
+    <p>Bondrucker verbinden und Druckaufträge erstellen oder testen. Aufträge bleiben in der Warteschlange, bis der ESP32 bereit ist. Bei unklarem Druckergebnis bitte den Drucker prüfen; der Auftrag wird nicht automatisch wiederholt.</p>
 
     <div id="printer-status" class="alert {{#if printerReady}}alert-success{{else}}alert-secondary{{/if}}" role="status">
         {{#if printerOnline}}
@@ -168,10 +168,15 @@
         function refreshStatus() {
             fetch('/receipt-printer/status')
                 .then(function (response) {
+                    if (response.status === 403) {
+                        window.location.replace('/mainSettings#cashier-printer');
+                        return null;
+                    }
                     if (!response.ok) throw new Error('HTTP ' + response.status);
                     return response.json();
                 })
                 .then(function (data) {
+                    if (!data) return;
                     statusElement.className = 'alert ' + (data.ready ? 'alert-success' : 'alert-secondary');
                     statusElement.textContent = data.online
                         ? (data.ready ? 'ESP32 verbunden – Drucker bereit.' : 'ESP32 verbunden – Drucker nicht bereit.')

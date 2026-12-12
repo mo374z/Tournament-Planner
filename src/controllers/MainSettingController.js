@@ -8,6 +8,15 @@ const path = require('path');
 const fs = require('fs');
 const { parseLocalInput } = require('../services/timezone');
 const { soundsDir, soundNames } = require('../services/soundFiles');
+const printerSocket = require('../services/receiptPrinterSocket');
+const {
+    templatesDir,
+    mediaExtensions,
+    listTemplates: listDesignTemplates,
+    resolveTemplatePath,
+    listMedia,
+    resolveMediaPath
+} = require('../services/designTemplates');
 
 commonMiddleware(router, ['admin']); // Only admins can access the main settings page
 
@@ -94,7 +103,18 @@ router.get('/', async (req, res) => {
         // Render the edit page with the MainSettings data
         res.render('layouts/editMainSettings', {
             mainSettings, generalCounters, dbs, dbName, backupDbs, scheduleTemplates: listTemplates(),
-            soundError: req.query.soundError === '1', soundSaved: req.query.soundSaved === '1'
+            soundError: req.query.soundError === '1', soundSaved: req.query.soundSaved === '1',
+            certificateTemplates: listDesignTemplates('certificate').map(file => ({
+                file,
+                active: file === (mainSettings.certificateTemplate || 'certificate_template.html')
+            })),
+            presentationTemplates: listDesignTemplates('presentation').map(file => ({
+                file,
+                active: file === (mainSettings.presentationTemplate || 'template.pptx')
+            })),
+            templateMedia: listMedia(),
+            templateManagementError: req.query.templateError === '1',
+            templateManagementSaved: req.query.templateSaved === '1'
         });
     } catch (err) {
         console.error('Error fetching MainSettings data:', err);
@@ -102,6 +122,24 @@ router.get('/', async (req, res) => {
     }
 });
 
+
+router.post('/receipt-printer', express.urlencoded({ extended: false }), async (req, res) => {
+    if (!req.body || req.body.enabled !== 'false' ||
+        (req.body.enabledCheckbox !== undefined && req.body.enabledCheckbox !== 'true')) {
+        return res.status(400).send('Ungültige Bondrucker-Einstellung.');
+    }
+    try {
+        const settings = (await MainSettings.findOne({})) || createDefaultMainSettings();
+        const wasEnabled = settings.receiptPrinterEnabled !== false;
+        settings.receiptPrinterEnabled = req.body.enabledCheckbox === 'true';
+        await settings.save();
+        if (wasEnabled !== settings.receiptPrinterEnabled) await printerSocket.disablePrinter();
+        res.redirect('/mainSettings#cashier-printer');
+    } catch (error) {
+        console.error('Bondrucker-Einstellung konnte nicht gespeichert werden:', error);
+        res.status(500).send('Bondrucker-Einstellung konnte nicht vollständig gespeichert werden. Bitte Einstellung prüfen.');
+    }
+});
 
 router.post('/createDb', async (req, res) => {      // Create a new database for the tournament
     try {
@@ -750,6 +788,142 @@ router.get('/sounds/status', (req, res) => {
         status[type] = fs.existsSync(path.join(soundsDir, `${name}.mp3`));
     }
     res.json(status);
+});
+
+const designTemplateUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 25 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        const extension = path.extname(file.originalname).toLowerCase();
+        cb(null, extension === '.html' || extension === '.pptx');
+    }
+});
+
+const templateMediaUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 15 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => cb(null, mediaExtensions.has(path.extname(file.originalname).toLowerCase()))
+});
+
+function nextAvailableTemplateName(originalName) {
+    const originalBaseName = path.basename(originalName.replace(/\\/g, '/'));
+    const originalExtension = path.extname(originalBaseName);
+    const extension = originalExtension.toLowerCase();
+    const baseName = path.basename(originalBaseName, originalExtension)
+        .replace(/[^\w.\-äöüÄÖÜß]/g, '_')
+        .slice(0, 100) || 'vorlage';
+    let filename = `${Date.now()}_${baseName}${extension}`;
+    while (fs.existsSync(path.join(templatesDir, filename))) {
+        filename = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${baseName}${extension}`;
+    }
+    return filename;
+}
+
+router.post('/design-templates/select', async (req, res) => {
+    try {
+        const hasCertificateTemplate = Object.prototype.hasOwnProperty.call(req.body, 'certificateTemplate');
+        const hasPresentationTemplate = Object.prototype.hasOwnProperty.call(req.body, 'presentationTemplate');
+        if (!hasCertificateTemplate && !hasPresentationTemplate) {
+            return res.redirect('/mainSettings?templateError=1#templates');
+        }
+        if (hasCertificateTemplate) resolveTemplatePath(req.body.certificateTemplate, 'certificate');
+        if (hasPresentationTemplate) resolveTemplatePath(req.body.presentationTemplate, 'presentation');
+
+        let mainSettings = await MainSettings.findOne({});
+        if (!mainSettings) mainSettings = createDefaultMainSettings();
+        if (hasCertificateTemplate) mainSettings.certificateTemplate = req.body.certificateTemplate;
+        if (hasPresentationTemplate) mainSettings.presentationTemplate = req.body.presentationTemplate;
+        await mainSettings.save();
+        if (global.invalidateMainSettingsCache) global.invalidateMainSettingsCache();
+        res.redirect('/mainSettings?templateSaved=1#templates');
+    } catch (error) {
+        if (error instanceof TypeError || error.message.includes('nicht gefunden')) {
+            return res.redirect('/mainSettings?templateError=1#templates');
+        }
+        console.error('Aktive Urkunden- oder Präsentationsvorlage konnte nicht gespeichert werden:', error);
+        res.status(500).send('Die aktive Vorlage konnte nicht gespeichert werden.');
+    }
+});
+
+router.post('/design-templates/upload', (req, res, next) => {
+    designTemplateUpload.single('templateFile')(req, res, error => {
+        if (error) {
+            console.error('Vorlage konnte nicht hochgeladen werden:', error);
+            return res.redirect('/mainSettings?templateError=1#templates');
+        }
+        next();
+    });
+}, (req, res) => {
+    const kind = req.body.kind;
+    const extension = req.file && path.extname(req.file.originalname).toLowerCase();
+    const expectedExtension = kind === 'certificate' ? '.html' : kind === 'presentation' ? '.pptx' : null;
+    if (!req.file || !expectedExtension || extension !== expectedExtension) {
+        return res.redirect('/mainSettings?templateError=1#templates');
+    }
+
+    try {
+        fs.mkdirSync(templatesDir, { recursive: true });
+        const filename = nextAvailableTemplateName(req.file.originalname);
+        fs.writeFileSync(path.join(templatesDir, filename), req.file.buffer, { flag: 'wx' });
+        res.redirect('/mainSettings?templateSaved=1#templates');
+    } catch (error) {
+        console.error('Vorlage konnte nicht gespeichert werden:', error);
+        res.status(500).send('Die Vorlage konnte nicht gespeichert werden.');
+    }
+});
+
+router.get('/design-templates/download/:filename', (req, res) => {
+    try {
+        const kind = path.extname(req.params.filename).toLowerCase() === '.html' ? 'certificate' : 'presentation';
+        const filePath = resolveTemplatePath(req.params.filename, kind);
+        res.download(filePath, req.params.filename);
+    } catch (error) {
+        res.status(error instanceof TypeError ? 400 : 404).send('Vorlage nicht gefunden.');
+    }
+});
+
+router.post('/template-media/upload', (req, res, next) => {
+    templateMediaUpload.single('mediaFile')(req, res, error => {
+        if (error) {
+            console.error('Vorlagenmedium konnte nicht hochgeladen werden:', error);
+            return res.redirect('/mainSettings?templateError=1#templates');
+        }
+        next();
+    });
+}, (req, res) => {
+    if (!req.file) return res.redirect('/mainSettings?templateError=1#templates');
+    try {
+        fs.mkdirSync(templatesDir, { recursive: true });
+        const filename = nextAvailableTemplateName(req.file.originalname);
+        fs.writeFileSync(path.join(templatesDir, filename), req.file.buffer, { flag: 'wx' });
+        res.redirect('/mainSettings?templateSaved=1#templates');
+    } catch (error) {
+        console.error('Vorlagenmedium konnte nicht gespeichert werden:', error);
+        res.status(500).send('Das Vorlagenmedium konnte nicht gespeichert werden.');
+    }
+});
+
+router.get('/template-media/download/:filename', (req, res) => {
+    try {
+        const filePath = resolveMediaPath(req.params.filename);
+        res.download(filePath, req.params.filename);
+    } catch (error) {
+        res.status(error instanceof TypeError ? 400 : 404).send('Medium nicht gefunden.');
+    }
+});
+
+router.post('/template-media/delete', (req, res) => {
+    try {
+        fs.unlinkSync(resolveMediaPath(req.body.filename));
+        res.redirect('/mainSettings?templateSaved=1#templates');
+    } catch (error) {
+        if (error instanceof TypeError) return res.status(400).send('Ungültiger Medienname.');
+        if (error.code === 'ENOENT' || error.message.includes('nicht gefunden')) {
+            return res.status(404).send('Medium nicht gefunden.');
+        }
+        console.error('Vorlagenmedium konnte nicht gelöscht werden:', error);
+        res.status(500).send('Das Vorlagenmedium konnte nicht gelöscht werden.');
+    }
 });
 
 module.exports = {

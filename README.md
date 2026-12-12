@@ -24,11 +24,15 @@ Welcome to Tournament-Planner - your comprehensive solution for managing the leg
   - Seamless desktop experience
 
 ### Küchendisplay
+Jede Bestellung erhält eine fortlaufende Bestellnummer, die nach dem Bezahlen an der Kasse angezeigt wird. Küchenbestellungen zeigen dieselbe Nummer über dem Teamnamen. Beim Zurücksetzen der Produktverkäufe beginnt die Nummerierung wieder bei 1. Offene Küchenbestellungen bleiben dabei bestehen, sodass deren Nummern erneut vergeben werden können.
+
 Unter **Einstellungen → Sounds → Sounds für Kasse** kann für neue Küchenbestellungen eine MP3-Datei hochgeladen, heruntergeladen, entfernt und der Ton aktiviert oder deaktiviert werden. Ohne Datei oder bei deaktiviertem Ton bleibt das Display stumm. Auf dem Küchendisplay kann der Ton mit **Ton aktivieren / testen** freigegeben und geprüft werden, bevor Bestellungen eintreffen.
 
-### Receipt-Printer-Test mit ESP32
+### Bondrucker verwalten mit ESP32
 
-Unter **Einstellungen → Kasse & Bondrucker → Bondrucker testen** können Administratoren Text-, QR-Code- und Barcode-Aufträge anlegen; dort gibt es auch den Link zur Produktverwaltung. Der ESP32 empfängt Druckaufträge über eine ausgehende Socket.IO-Verbindung; dafür muss kein Port zum ESP32 freigegeben werden. Unbestätigte Aufträge werden bei Verbindungsverlust oder Serverneustart als „Ergebnis unklar“ angezeigt und nicht automatisch erneut gedruckt.
+Unter **Einstellungen → Kasse & Bondrucker → Bondrucker verwalten** können Administratoren Text-, QR-Code- und Barcode-Aufträge anlegen; dort gibt es auch den Link zur Produktverwaltung. Der ESP32 empfängt Druckaufträge über eine ausgehende Socket.IO-Verbindung; dafür muss kein Port zum ESP32 freigegeben werden. Unbestätigte Aufträge werden bei Verbindungsverlust oder Serverneustart als „Ergebnis unklar“ angezeigt und nicht automatisch erneut gedruckt.
+
+Unter **Einstellungen → Kasse & Bondrucker** lässt sich der Bondrucker aktivieren oder deaktivieren. Beim Deaktivieren wird die Verbindung getrennt und die Druckerfunktionen sind nicht erreichbar; wartende Aufträge bleiben für eine spätere Aktivierung erhalten. Ein bereits an den Drucker übergebener Auftrag kann noch ausgedruckt werden und wird bei unterbrochener Verbindung als „Ergebnis unklar“ behandelt. Bestehende Installationen behalten den Drucker zunächst aktiviert.
 
 Unter der Teamliste können bei verbundenem Bondrucker einzelne Teamnamen oder alle Teamnamen als separate Bons gedruckt werden. Der Zugangscode-Bon ist nur für ein einzelnes Team verfügbar und enthält einen QR-Code zur MyTeam-Anmeldung auf der im Browser verwendeten Serveradresse. Die Bons verwenden die im Drucker gespeicherten Logos `&&` und `##`; die Zugangscodes werden im Druckverlauf nicht angezeigt und nach Abschluss oder unklarem Ergebnis aus dem Auftrag entfernt. Solange ein solcher Auftrag wartet oder gedruckt wird, wird der Code zur Zustellung in der Warteschlange gespeichert. Ist der Drucker verbunden, aber noch nicht bereit, warten die Aufträge.
 
@@ -36,7 +40,7 @@ Mit **Druckverlauf leeren** können Administratoren abgeschlossene und fehlgesch
 
 #### Bon-Syntax
 
-Auf der Testseite können Bons als XML-artige Syntax eingegeben werden:
+Auf der Verwaltungsseite können Bons als XML-artige Syntax eingegeben werden:
 
 ```xml
 <receipt cut="partial">

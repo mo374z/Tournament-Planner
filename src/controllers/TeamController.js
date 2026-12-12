@@ -263,7 +263,11 @@ router.post("/print-receipts", async (req, res) => {
   }
 
   try {
-    if (!(await printerSocket.getPrinterConnection()).online) {
+    const connection = await printerSocket.getPrinterConnection();
+    if (connection.enabled === false) {
+      return res.status(403).json({ error: 'Der Bondrucker ist in den Einstellungen deaktiviert.' });
+    }
+    if (!connection.online) {
       return res.status(409).json({ error: 'Der Bondrucker ist nicht verbunden.' });
     }
     const filter = teamId === 'all' ? {} : { _id: teamId };
@@ -305,6 +309,7 @@ router.get("/list", async (req, res) => {
     res.render("layouts/teamlist", {
       list: Teams,
       groups: groups,
+      receiptPrinterEnabled: !mainSettings || mainSettings.receiptPrinterEnabled !== false,
     });
   } catch (err) {
     console.log("Error in retrieval: " + err);
