@@ -173,13 +173,13 @@ router.post('/orders/:orderId/receipt', cookieParser(), verifyToken, authorizeRo
         }
         const total = logs.reduce((sum, log) => sum + log.price * log.quantity, 0);
         const items = logs.map(log =>
-            `<text>${escapeXml(`${log.quantity} x ${log.productName} - ${(log.price * log.quantity).toFixed(2)} EUR`)}</text>`
+            `<text align="right">${escapeXml(`${log.quantity} x ${log.productName}    ${(log.price * log.quantity).toFixed(2)} EUR`)}</text>`
         ).join('');
         const markup = `<receipt>
             <text align="center" size="2" bold="true">Bestellung #${logs[0].orderNumber}</text>
             <feed lines="1" />${items}
             <feed lines="1" />
-            <text bold="true">Gesamt: ${total.toFixed(2)} EUR</text>
+            <text align="right" bold="true">Gesamt: ${total.toFixed(2)} EUR</text>
             <feed lines="5" />
         </receipt>`;
         const job = await ReceiptPrinterJob.create(createReceiptPrinterPayload('receipt', { markup }));

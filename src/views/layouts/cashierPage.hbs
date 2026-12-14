@@ -253,24 +253,30 @@
         color: #333;
     }
 
-    .success-modal .receipt-action {
-        margin: 1.5rem 0;
-    }
-
-    .success-modal .receipt-action button[hidden] {
+    .success-modal .modal-buttons button[hidden] {
         display: none;
     }
 
     .success-modal .receipt-status {
         font-size: 1rem;
-        margin-top: 0.5rem;
+        margin: 1rem 0 0;
+    }
+
+    .success-modal .receipt-status:empty {
+        display: none;
     }
     
     .success-modal .modal-buttons {
-        display: flex;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 15px;
-        justify-content: center;
-        flex-wrap: wrap;
+        margin-top: 1.5rem;
+    }
+
+    .success-modal .modal-buttons .btn-print-receipt {
+        grid-column: 1 / -1;
+        justify-self: center;
+        width: calc((100% - 15px) / 2);
     }
     
     .success-modal button {
@@ -280,7 +286,8 @@
         border-radius: 10px;
         cursor: pointer;
         transition: all 0.2s;
-        min-width: 200px;
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
     
     .success-modal button:hover {
@@ -430,14 +437,12 @@
         <h3 id="modalTitle">✅ Bestellung erfolgreich!</h3>
         <p id="modalOrderNumber"></p>
         <p id="modalTotal"></p>
-        <div class="receipt-action">
-            <button type="button" id="printReceiptButton" class="btn-print-receipt" onclick="printReceipt()" hidden>🖨️ Zettel drucken</button>
-            <p id="receiptStatus" class="receipt-status" role="status"></p>
-        </div>
         <div class="modal-buttons">
+            <button type="button" id="printReceiptButton" class="btn-print-receipt" onclick="printReceipt()" hidden>🖨️ Zettel drucken</button>
             <button class="btn-change-team" onclick="changeTeamAfterOrder()">🔄 Team ändern</button>
             <button class="btn-same-team" onclick="keepCurrentTeam()">✓ Bei Team <span id="modalTeamName"></span> bleiben</button>
         </div>
+        <p id="receiptStatus" class="receipt-status" role="status"></p>
     </div>
 </div>
 

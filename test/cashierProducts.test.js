@@ -306,8 +306,9 @@ describe("Cashier product catalog", function () {
       assert.strictEqual(receiptResponse.status, 201);
       const receipt = await ReceiptPrinterJob.findById((await receiptResponse.json()).id).lean();
       assert.strictEqual(receipt.status, "queued");
-      const text = receipt.payload.blocks.filter(block => block.type === "text").map(block => block.text);
-      assert.deepStrictEqual(text, ["Bestellung #1", "2 x Weizen (0,5l) - 7.00 EUR", "1 x Butterbrezel - 2.00 EUR", "Gesamt: 9.00 EUR"]);
+      const text = receipt.payload.blocks.filter(block => block.type === "text");
+      assert.deepStrictEqual(text.map(block => block.text), ["Bestellung #1", "2 x Weizen (0,5l)    7.00 EUR", "1 x Butterbrezel    2.00 EUR", "Gesamt: 9.00 EUR"]);
+      assert.deepStrictEqual(text.map(block => block.align), ["center", "right", "right", "right"]);
     } finally {
       printerSocket.getPrinterConnection = originalConnection;
       await env.Product.updateOne({ productId: product.productId }, { $set: { price: product.price, name: product.name } });
