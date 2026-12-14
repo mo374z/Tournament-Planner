@@ -172,14 +172,16 @@ router.post('/orders/:orderId/receipt', cookieParser(), verifyToken, authorizeRo
             return res.status(400).json({ message: 'Für diese Bestellung sind keine vollständigen Bondaten vorhanden.' });
         }
         const total = logs.reduce((sum, log) => sum + log.price * log.quantity, 0);
-        const items = logs.map(log =>
-            `<text align="right">${escapeXml(`${log.quantity} x ${log.productName}    ${(log.price * log.quantity).toFixed(2)} EUR`)}</text>`
+        const prices = logs.map(log => `${(log.price * log.quantity).toFixed(2)} EUR`);
+        const priceWidth = prices.reduce((width, price) => Math.max(width, price.length), 9);
+        const items = logs.map((log, index) =>
+            `<text align="right">${escapeXml(`${log.quantity} x ${log.productName}      ${prices[index].padStart(priceWidth)}`)}</text>`
         ).join('');
         const markup = `<receipt>
             <text align="center" size="2" bold="true">Bestellung #${logs[0].orderNumber}</text>
             <feed lines="1" />${items}
-            <feed lines="1" />
-            <text align="right" bold="true">Gesamt: ${total.toFixed(2)} EUR</text>
+            <text align="right">--------------------------------</text>
+            <text align="right" bold="true" underline="true">Gesamt: ${total.toFixed(2)} EUR</text>
             <feed lines="5" />
         </receipt>`;
         const job = await ReceiptPrinterJob.create(createReceiptPrinterPayload('receipt', { markup }));

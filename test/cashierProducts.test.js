@@ -217,6 +217,40 @@ describe("Cashier product catalog", function () {
     context.hideSuccessModal();
   });
 
+  it("aligns item names and prices across different amounts and underlines the total", async function () {
+    const orderId = "receipt-alignment-test";
+    const originalConnection = printerSocket.getPrinterConnection;
+    try {
+      await env.ProductSaleLog.insertMany([
+        { orderId, orderNumber: 42, productId: "a", productName: "A & B", price: 9.99, quantity: 1 },
+        { orderId, orderNumber: 42, productId: "b", productName: "Langes Produkt", price: 10, quantity: 1 },
+        { orderId, orderNumber: 42, productId: "c", productName: "C", price: 100, quantity: 1 }
+      ]);
+      printerSocket.getPrinterConnection = async () => ({ online: true, ready: false });
+      const response = await post(`/cashier/orders/${orderId}/receipt`, {}, true);
+      assert.strictEqual(response.status, 201);
+      const receipt = await ReceiptPrinterJob.findById((await response.json()).id).lean();
+      const blocks = receipt.payload.blocks.filter(block => block.type === "text");
+      assert.deepStrictEqual(blocks.map(block => block.text), [
+        "Bestellung #42",
+        "1 x A & B        9.99 EUR",
+        "1 x Langes Produkt       10.00 EUR",
+        "1 x C      100.00 EUR",
+        "--------------------------------",
+        "Gesamt: 119.99 EUR"
+      ]);
+      const itemBlocks = blocks.slice(1, 4);
+      assert.ok(itemBlocks.every(block => block.align === "right"));
+      assert.deepStrictEqual(itemBlocks.map(block => block.text.match(/ +\d+\.\d{2} EUR$/)[0].length), [16, 16, 16]);
+      assert.strictEqual(blocks[5].align, "right");
+      assert.strictEqual(blocks[5].underline, true);
+    } finally {
+      printerSocket.getPrinterConnection = originalConnection;
+      await env.ProductSaleLog.deleteMany({ orderId });
+      await ReceiptPrinterJob.deleteMany({});
+    }
+  });
+
   it("creates and updates products with category, price, points and active state", async function () {
     const createResponse = await post("/cashier/products", {
       name: "Hausgemachte Limo",
@@ -307,8 +341,9 @@ describe("Cashier product catalog", function () {
       const receipt = await ReceiptPrinterJob.findById((await receiptResponse.json()).id).lean();
       assert.strictEqual(receipt.status, "queued");
       const text = receipt.payload.blocks.filter(block => block.type === "text");
-      assert.deepStrictEqual(text.map(block => block.text), ["Bestellung #1", "2 x Weizen (0,5l)    7.00 EUR", "1 x Butterbrezel    2.00 EUR", "Gesamt: 9.00 EUR"]);
-      assert.deepStrictEqual(text.map(block => block.align), ["center", "right", "right", "right"]);
+      assert.deepStrictEqual(text.map(block => block.text), ["Bestellung #1", "2 x Weizen (0,5l)       7.00 EUR", "1 x Butterbrezel       2.00 EUR", "--------------------------------", "Gesamt: 9.00 EUR"]);
+      assert.deepStrictEqual(text.map(block => block.align), ["center", "right", "right", "right", "right"]);
+      assert.strictEqual(text[4].underline, true);
     } finally {
       printerSocket.getPrinterConnection = originalConnection;
       await env.Product.updateOne({ productId: product.productId }, { $set: { price: product.price, name: product.name } });
