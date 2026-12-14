@@ -178,7 +178,7 @@ router.post('/orders/:orderId/receipt', cookieParser(), verifyToken, authorizeRo
             `<text align="right">${escapeXml(`${log.quantity} x ${log.productName}      ${prices[index].padStart(priceWidth)}`)}</text>`
         ).join('');
         const markup = `<receipt>
-            <logo id="&#" scale="1x1" align="center" />
+            <logo id="&amp;#" scale="1x1" align="center" />
             <text align="center" size="2" bold="true">Bestellung #${logs[0].orderNumber}</text>
             <text align="right">--------------------------------------</text>
             <feed lines="1" />${items}
