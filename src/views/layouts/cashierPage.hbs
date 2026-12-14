@@ -249,8 +249,21 @@
     
     .success-modal p {
         font-size: 1.5rem;
-        margin-bottom: 30px;
+        margin-bottom: 0.5rem;
         color: #333;
+    }
+
+    .success-modal .receipt-action {
+        margin: 1.5rem 0;
+    }
+
+    .success-modal .receipt-action button[hidden] {
+        display: none;
+    }
+
+    .success-modal .receipt-status {
+        font-size: 1rem;
+        margin-top: 0.5rem;
     }
     
     .success-modal .modal-buttons {
@@ -282,6 +295,16 @@
     .btn-same-team {
         background: linear-gradient(135deg, #28a745, #20c997);
         color: white;
+    }
+
+    .btn-print-receipt {
+        background: #0d6efd;
+        color: white;
+    }
+
+    .success-modal button:disabled {
+        opacity: 0.6;
+        cursor: wait;
     }
 </style>
 
@@ -404,9 +427,13 @@
 <!-- Success Modal -->
 <div id="successModal" class="success-modal-overlay">
     <div class="success-modal">
-        <h2 id="modalIcon">✅</h2>
-        <h3 id="modalTitle">Bestellung erfolgreich!</h3>
-        <p id="modalMessage"></p>
+        <h3 id="modalTitle">✅ Bestellung erfolgreich!</h3>
+        <p id="modalOrderNumber"></p>
+        <p id="modalTotal"></p>
+        <div class="receipt-action">
+            <button type="button" id="printReceiptButton" class="btn-print-receipt" onclick="printReceipt()" hidden>🖨️ Zettel drucken</button>
+            <p id="receiptStatus" class="receipt-status" role="status"></p>
+        </div>
         <div class="modal-buttons">
             <button class="btn-change-team" onclick="changeTeamAfterOrder()">🔄 Team ändern</button>
             <button class="btn-same-team" onclick="keepCurrentTeam()">✓ Bei Team <span id="modalTeamName"></span> bleiben</button>
@@ -421,6 +448,8 @@
     let totalPrice = 0;
     let totalPoints = 0;
     let currentTeam = { id: null, name: null, group: null };
+    let receiptState = null;
+    let receiptConnectionTimer = null;
 
     function escapeHtml(value) {
         return String(value).replace(/[&<>"']/g, character => ({
@@ -433,14 +462,69 @@
     }
     
     // Modal Funktionen
-    function showSuccessModal(title, message) {
-        document.getElementById('modalTitle').textContent = title;
-        document.getElementById('modalMessage').textContent = message;
+    function showSuccessModal(order) {
+        document.getElementById('modalOrderNumber').textContent = `Bestellnummer: #${order.orderNumber}`;
+        document.getElementById('modalTotal').textContent = `Gesamt: ${order.total.toFixed(2)} €`;
         document.getElementById('modalTeamName').textContent = '"' + currentTeam.name + '"';
+        document.getElementById('receiptStatus').textContent = '';
+        document.getElementById('printReceiptButton').hidden = true;
+        receiptState = { saleId: order.saleId, printing: false };
         document.getElementById('successModal').classList.add('active');
+        updateReceiptConnection(receiptState);
+        receiptConnectionTimer = setInterval(() => updateReceiptConnection(receiptState), 5000);
+    }
+
+    async function updateReceiptConnection(state) {
+        if (!state) return;
+        try {
+            const response = await fetch('/cashier/receipt-printer/connection', { cache: 'no-store' });
+            if (!response.ok) throw new Error('Druckerverbindung konnte nicht geprüft werden.');
+            const connection = await response.json();
+            if (state !== receiptState) return;
+            document.getElementById('printReceiptButton').hidden = !connection.online;
+            if (state.connectionError) {
+                document.getElementById('receiptStatus').textContent = '';
+                state.connectionError = false;
+            }
+        } catch (error) {
+            if (state !== receiptState) return;
+            console.error('Druckerverbindung:', error);
+            document.getElementById('printReceiptButton').hidden = true;
+            document.getElementById('receiptStatus').textContent = 'Druckerverbindung konnte nicht geprüft werden.';
+            state.connectionError = true;
+        }
+    }
+
+    async function printReceipt() {
+        const state = receiptState;
+        if (!state || state.printing) return;
+        state.printing = true;
+        const button = document.getElementById('printReceiptButton');
+        const status = document.getElementById('receiptStatus');
+        button.disabled = true;
+        status.textContent = '';
+        try {
+            const response = await fetch(`/cashier/orders/${encodeURIComponent(state.saleId)}/receipt`, { method: 'POST' });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message || 'Druckauftrag konnte nicht erstellt werden.');
+            if (state === receiptState) status.textContent = 'Druckauftrag wurde eingereiht.';
+        } catch (error) {
+            console.error('Kassenbeleg:', error);
+            if (state === receiptState) status.textContent = error.message;
+        } finally {
+            state.printing = false;
+            if (state === receiptState) {
+                button.disabled = false;
+                updateReceiptConnection(state);
+            }
+        }
     }
     
     function hideSuccessModal() {
+        clearInterval(receiptConnectionTimer);
+        receiptConnectionTimer = null;
+        receiptState = null;
+        document.getElementById('printReceiptButton').disabled = false;
         document.getElementById('successModal').classList.remove('active');
     }
     
@@ -604,10 +688,7 @@
             const data = await response.json();
             
             if (data.success) {
-                showSuccessModal(
-                    'Bestellung erfolgreich!',
-                    `Bestellnummer: #${data.orderNumber} · Gesamt: ${totalPrice.toFixed(2)} €`
-                );
+                showSuccessModal(data);
                 
                 // Warenkorb leeren
                 cart = [];

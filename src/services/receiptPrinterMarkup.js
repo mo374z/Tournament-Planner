@@ -5,6 +5,12 @@ const MAX_BLOCKS = 60;
 const MAX_TEXT_LENGTH = 2000;
 const MAX_PROTOCOL_BYTES = 12000;
 
+function escapeXml(value) {
+    return value.replace(/[&<>"']/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
+    })[character]);
+}
+
 function parseReceiptMarkup(markup) {
     if (typeof markup !== 'string' || !markup.trim()) throw new TypeError('Bon-Syntax fehlt.');
     if (markup.length > MAX_MARKUP_LENGTH) throw new TypeError('Bon-Syntax ist zu lang (höchstens 6000 Zeichen).');
@@ -150,4 +156,4 @@ function parseReceiptMarkup(markup) {
     return payload;
 }
 
-module.exports = { parseReceiptMarkup };
+module.exports = { parseReceiptMarkup, escapeXml };

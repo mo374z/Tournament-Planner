@@ -1,10 +1,5 @@
 const { createReceiptPrinterPayload } = require('./receiptPrinterJobs');
-
-function escapeXml(value) {
-    return value.replace(/[&<>"']/g, character => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
-    })[character]);
-}
+const { escapeXml } = require('./receiptPrinterMarkup');
 
 function createTeamReceiptJob(team, kind, origin) {
     if (typeof team.name !== 'string' || !team.name.trim()) {

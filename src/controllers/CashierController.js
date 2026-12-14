@@ -8,6 +8,10 @@ const ProductSales = mongoose.model('ProductSales');
 const ProductSaleLog = mongoose.model('ProductSaleLog');
 const Product = require('../models/Product');
 const OrderCounter = require('../models/OrderCounter');
+const printerSocket = require('../services/receiptPrinterSocket');
+const { createReceiptPrinterPayload } = require('../services/receiptPrinterJobs');
+const { escapeXml } = require('../services/receiptPrinterMarkup');
+const ReceiptPrinterJob = mongoose.model('ReceiptPrinterJob');
 const { updateSocketConfig } = require('../config/socketConfig');
 const { getBeerRankingState } = require('../services/beerRankingState');
 const { soundsDir, soundNames } = require('../services/soundFiles');
@@ -146,6 +150,48 @@ router.get('/kitchen', cookieParser(), verifyToken, authorizeRoles('admin', 'cas
 
 router.get('/kitchen/orders', cookieParser(), verifyToken, authorizeRoles('admin', 'cashier'), (req, res) => {
     res.json({ success: true, orders: kitchenOrders });
+});
+
+router.get('/receipt-printer/connection', cookieParser(), verifyToken, authorizeRoles('admin', 'cashier'), async (req, res) => {
+    try {
+        res.json(await printerSocket.getPrinterConnection());
+    } catch (error) {
+        console.error('Druckerverbindung konnte nicht geprüft werden:', error);
+        res.status(500).json({ message: 'Druckerverbindung konnte nicht geprüft werden.' });
+    }
+});
+
+router.post('/orders/:orderId/receipt', cookieParser(), verifyToken, authorizeRoles('admin', 'cashier'), async (req, res) => {
+    try {
+        if (!(await printerSocket.getPrinterConnection()).online) {
+            return res.status(409).json({ message: 'Der Bondrucker ist nicht verbunden.' });
+        }
+        const logs = await ProductSaleLog.find({ orderId: req.params.orderId }).sort({ _id: 1 }).lean();
+        if (!logs.length) return res.status(404).json({ message: 'Bestellung nicht gefunden.' });
+        if (logs.some(log => !Number.isSafeInteger(log.orderNumber) || !Number.isFinite(log.price))) {
+            return res.status(400).json({ message: 'Für diese Bestellung sind keine vollständigen Bondaten vorhanden.' });
+        }
+        const total = logs.reduce((sum, log) => sum + log.price * log.quantity, 0);
+        const items = logs.map(log =>
+            `<text>${escapeXml(`${log.quantity} x ${log.productName} - ${(log.price * log.quantity).toFixed(2)} EUR`)}</text>`
+        ).join('');
+        const markup = `<receipt>
+            <text align="center" size="2" bold="true">Bestellung #${logs[0].orderNumber}</text>
+            <feed lines="1" />${items}
+            <feed lines="1" />
+            <text bold="true">Gesamt: ${total.toFixed(2)} EUR</text>
+            <feed lines="5" />
+        </receipt>`;
+        const job = await ReceiptPrinterJob.create(createReceiptPrinterPayload('receipt', { markup }));
+        printerSocket.dispatch();
+        res.status(201).json({ id: job.id, status: job.status });
+    } catch (error) {
+        if (error instanceof TypeError) {
+            return res.status(400).json({ message: `Bon konnte nicht erstellt werden: ${error.message}` });
+        }
+        console.error('Kassenbeleg konnte nicht erstellt werden:', error);
+        res.status(500).json({ message: 'Kassenbeleg konnte nicht erstellt werden.' });
+    }
 });
 
 router.get('/kitchen/sound', cookieParser(), verifyToken, authorizeRoles('admin', 'cashier'), async (req, res) => {
@@ -307,6 +353,7 @@ router.post('/update-beer', cookieParser(), verifyToken, authorizeRoles('admin',
         let weizenCount = 0;
         let pilsCount = 0;
         let points = 0;
+        let total = 0;
         const orderId = randomUUID();
         const counter = await OrderCounter.findOneAndUpdate(
             { _id: 'orders' },
@@ -323,6 +370,7 @@ router.post('/update-beer', cookieParser(), verifyToken, authorizeRoles('admin',
                 pilsCount += quantity;
             }
             points += quantity * product.points;
+            total += quantity * product.price;
 
             await ProductSales.findOneAndUpdate(
                 { productId },
@@ -346,6 +394,7 @@ router.post('/update-beer', cookieParser(), verifyToken, authorizeRoles('admin',
                 orderNumber,
                 productId,
                 productName: product.name,
+                price: product.price,
                 quantity,
                 timestamp: new Date()
             });
@@ -403,6 +452,8 @@ router.post('/update-beer', cookieParser(), verifyToken, authorizeRoles('admin',
             message: team ? 'Bestellung erfolgreich' : 'Bestellung erfolgreich (Kein Team)',
             drinksCount: team ? team.drinksCount : undefined,
             orderNumber,
+            saleId: orderId,
+            total,
             orderId: kitchenOrder.items.length > 0 ? kitchenOrder.id : null
         });
     } catch (err) {

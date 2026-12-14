@@ -8,6 +8,9 @@ const cookieParser = require("cookie-parser");
 const env = require("./helpers/testEnv");
 const { router } = require("../src/controllers/CashierController");
 const OrderCounter = require("../src/models/OrderCounter");
+const mongoose = require("mongoose");
+const printerSocket = require("../src/services/receiptPrinterSocket");
+const ReceiptPrinterJob = mongoose.model("ReceiptPrinterJob");
 
 describe("Cashier product catalog", function () {
   this.timeout(15000);
@@ -20,6 +23,7 @@ describe("Cashier product catalog", function () {
       env.Product.deleteMany({}),
       env.ProductSales.deleteMany({}),
       env.ProductSaleLog.deleteMany({}),
+      ReceiptPrinterJob.deleteMany({}),
       OrderCounter.deleteOne({ _id: "orders" }),
       env.Team.deleteMany({})
     ]);
@@ -53,6 +57,7 @@ describe("Cashier product catalog", function () {
       env.Product.deleteMany({}),
       env.ProductSales.deleteMany({}),
       env.ProductSaleLog.deleteMany({}),
+      ReceiptPrinterJob.deleteMany({}),
       OrderCounter.deleteOne({ _id: "orders" }),
       env.Team.deleteMany({})
     ]);
@@ -150,7 +155,7 @@ describe("Cashier product catalog", function () {
 
   it("shows the returned order number in the success message", async function () {
     const page = fs.readFileSync(path.join(env.ROOT, "src", "views", "layouts", "cashierPage.hbs"), "utf8");
-    const modalScript = page.slice(page.indexOf("    function showSuccessModal"), page.indexOf("    function hideSuccessModal"));
+    const modalScript = page.slice(page.indexOf("    function showSuccessModal"), page.indexOf("    function changeTeamAfterOrder"));
     const purchaseScript = page.slice(page.indexOf("    async function completePurchase()"), page.indexOf("</script>"));
     const elements = new Map();
     const context = {
@@ -158,17 +163,58 @@ describe("Cashier product catalog", function () {
       cart: [{ id: "wasser", quantity: 1 }],
       totalPrice: 1.5,
       document: { getElementById(id) {
-        if (!elements.has(id)) elements.set(id, { classList: { add() {} } });
+        if (!elements.has(id)) elements.set(id, { classList: { add() {}, remove() {} } });
         return elements.get(id);
       } },
-      fetch: async () => ({ json: async () => ({ success: true, orderNumber: 42 }) }),
+      fetch: async url => url === "/cashier/update-beer"
+        ? { json: async () => ({ success: true, orderNumber: 42, total: 1.5, saleId: "sale-id" }) }
+        : { ok: true, json: async () => ({ online: false }) },
       updateCartDisplay() {},
       alert(message) { throw new Error(message); },
+      setInterval() { return 1; },
+      clearInterval() {},
       console
     };
-    await vm.runInNewContext(`${modalScript}\n${purchaseScript}\ncompletePurchase();`, context);
-    assert.strictEqual(elements.get("modalMessage").textContent, "Bestellnummer: #42 · Gesamt: 1.50 €");
+    await vm.runInNewContext(`let receiptState = null, receiptConnectionTimer = null;\n${modalScript}\n${purchaseScript}\ncompletePurchase();`, context);
+    assert.strictEqual(elements.get("modalOrderNumber").textContent, "Bestellnummer: #42");
+    assert.strictEqual(elements.get("modalTotal").textContent, "Gesamt: 1.50 €");
+    assert.strictEqual(elements.get("printReceiptButton").hidden, true);
     assert.strictEqual(context.cart.length, 0);
+  });
+
+  it("only shows the receipt button when connected and reports queued printing", async function () {
+    const page = fs.readFileSync(path.join(env.ROOT, "src", "views", "layouts", "cashierPage.hbs"), "utf8");
+    const script = page.slice(page.indexOf("    function showSuccessModal"), page.indexOf("    function changeTeamAfterOrder"));
+    const elements = new Map();
+    let online = false;
+    const calls = [];
+    const context = {
+      currentTeam: { name: "Team" },
+      document: { getElementById(id) {
+        if (!elements.has(id)) elements.set(id, { classList: { add() {}, remove() {} } });
+        return elements.get(id);
+      } },
+      fetch: async (url, options) => {
+        calls.push([url, options]);
+        return url.endsWith("/connection")
+          ? { ok: true, json: async () => ({ online }) }
+          : { ok: true, json: async () => ({ status: "queued" }) };
+      },
+      setInterval() { return 1; },
+      clearInterval() {},
+      console
+    };
+    vm.runInNewContext(`let receiptState = null, receiptConnectionTimer = null;\n${script}`, context);
+    context.showSuccessModal({ orderNumber: 12, total: 8, saleId: "sale-id" });
+    await context.updateReceiptConnection(vm.runInNewContext("receiptState", context));
+    assert.strictEqual(elements.get("printReceiptButton").hidden, true);
+    online = true;
+    await context.updateReceiptConnection(vm.runInNewContext("receiptState", context));
+    assert.strictEqual(elements.get("printReceiptButton").hidden, false);
+    await context.printReceipt();
+    assert.ok(calls.some(([url, options]) => url === "/cashier/orders/sale-id/receipt" && options.method === "POST"));
+    assert.strictEqual(elements.get("receiptStatus").textContent, "Druckauftrag wurde eingereiht.");
+    context.hideSuccessModal();
   });
 
   it("creates and updates products with category, price, points and active state", async function () {
@@ -225,6 +271,8 @@ describe("Cashier product catalog", function () {
     const saleData = await saleResponse.json();
     assert.strictEqual(saleData.success, true);
     assert.strictEqual(saleData.orderNumber, 1);
+    assert.strictEqual(saleData.total, 9);
+    assert.ok(saleData.saleId);
 
     const sale = await env.ProductSales.findOne({ productId: product.productId });
     assert.strictEqual(sale.totalQuantitySold, 2);
@@ -233,6 +281,37 @@ describe("Cashier product catalog", function () {
     assert.strictEqual(saleLogs.length, 2);
     assert.ok(saleLogs.every(log => log.orderId === saleLogs[0].orderId));
     assert.ok(saleLogs.every(log => log.orderNumber === saleData.orderNumber));
+    assert.ok(saleLogs.every(log => log.orderId === saleData.saleId && Number.isFinite(log.price)));
+
+    const originalConnection = printerSocket.getPrinterConnection;
+    try {
+      printerSocket.getPrinterConnection = async () => ({ online: false, ready: false });
+      assert.strictEqual((await post(`/cashier/orders/${saleData.saleId}/receipt`, {}, true)).status, 409);
+      assert.strictEqual(await ReceiptPrinterJob.countDocuments(), 0);
+
+      printerSocket.getPrinterConnection = async () => ({ online: true, ready: false });
+      const connection = await fetch(base + "/cashier/receipt-printer/connection", {
+        headers: { Cookie: env.adminCookie("cashier") }
+      });
+      assert.strictEqual((await connection.json()).online, true);
+      const forbidden = await fetch(base + `/cashier/orders/${saleData.saleId}/receipt`, {
+        method: "POST", headers: { Cookie: env.adminCookie("TV") }
+      });
+      assert.strictEqual(forbidden.status, 403);
+      assert.strictEqual((await post("/cashier/orders/missing/receipt", {}, true)).status, 404);
+      await env.Product.updateOne({ productId: product.productId }, { $set: { price: 99, name: "Geändert" } });
+      const receiptResponse = await fetch(base + `/cashier/orders/${saleData.saleId}/receipt`, {
+        method: "POST", headers: { Cookie: env.adminCookie("cashier") }
+      });
+      assert.strictEqual(receiptResponse.status, 201);
+      const receipt = await ReceiptPrinterJob.findById((await receiptResponse.json()).id).lean();
+      assert.strictEqual(receipt.status, "queued");
+      const text = receipt.payload.blocks.filter(block => block.type === "text").map(block => block.text);
+      assert.deepStrictEqual(text, ["Bestellung #1", "2 x Weizen (0,5l) - 7.00 EUR", "1 x Butterbrezel - 2.00 EUR", "Gesamt: 9.00 EUR"]);
+    } finally {
+      printerSocket.getPrinterConnection = originalConnection;
+      await env.Product.updateOne({ productId: product.productId }, { $set: { price: product.price, name: product.name } });
+    }
     const updatedTeam = await env.Team.findById(team._id);
     assert.strictEqual(updatedTeam.drinksCount.points, 6);
     assert.strictEqual(updatedTeam.drinksCount.weizen, 2);
@@ -276,6 +355,7 @@ describe("Cashier product catalog", function () {
     const secondSaleData = await secondSaleResponse.json();
     assert.strictEqual(secondSaleData.orderNumber, 2);
     assert.strictEqual(secondSaleData.orderId, null);
+    assert.ok(secondSaleData.saleId);
     const updatedStatisticsResponse = await fetch(base + "/cashier/statistics", {
       headers: { Cookie: env.adminCookie() }
     });

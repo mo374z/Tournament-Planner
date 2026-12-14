@@ -6,6 +6,7 @@ const productSaleLogSchema = new mongoose.Schema({
     orderNumber: { type: Number },
     productId: { type: String, required: true, index: true },
     productName: { type: String, required: true },
+    price: { type: Number },
     quantity: { type: Number, required: true },
     timestamp: { type: Date, default: Date.now, index: true }
 });
